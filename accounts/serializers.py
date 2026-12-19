@@ -229,8 +229,9 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "user_type",
             "is_phone_verified",
             "last_activity_at",
+            "created_at",
         )
-        read_only_fields = ("id", "phone_number", "user_type", "is_phone_verified", "last_activity_at")
+        read_only_fields = ("id", "phone_number", "user_type", "is_phone_verified", "last_activity_at", "created_at")
 
     def validate_timezone(self, value):
         timezone_value = (value or "").strip()

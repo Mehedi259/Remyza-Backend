@@ -159,3 +159,19 @@ class SubscriptionPriceLockTests(TestCase):
         self.assertEqual(subscription.locked_monthly_credits, 1000)
         self.assertEqual(subscription.locked_number_limit, 1)
 
+
+
+class WalletDemoAvailabilityTests(TestCase):
+    def test_demo_is_not_advertised_until_demo_endpoints_exist(self):
+        from rest_framework.test import APIClient
+
+        from accounts.models import User
+
+        user = User.objects.create(phone_number="+15550007771")
+        client = APIClient()
+        client.force_authenticate(user)
+
+        response = client.get("/api/v1/billing/wallet/")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIs(response.json()["data"]["trial"]["demo_available"], False)

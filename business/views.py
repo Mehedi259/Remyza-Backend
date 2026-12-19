@@ -760,53 +760,73 @@ class UserBusinessOnboardingAPIView(APIView):
         except AttributeError:
             raise NotFound("Business profile not found.", status.HTTP_404_NOT_FOUND)
 
+NO_BUSINESS_PROFILE_MESSAGE = "Business profile not found. Create your business profile first."
+
+
+def get_user_organization_or_404(user):
+    organization = getattr(user, "organization", None)
+    if organization is None:
+        raise NotFound(NO_BUSINESS_PROFILE_MESSAGE)
+    return organization
+
+
 class UserBusinessSettingAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_business_setting(self, user):
+        organization = get_user_organization_or_404(user)
+        business_setting = (
+            BusinessSetting.objects.filter(organization=organization).first()
+            or BusinessSetting.objects.filter(user=user).first()
+        )
+        if business_setting is None:
+            business_setting = BusinessSetting.objects.create(user=user, organization=organization)
+        elif business_setting.organization_id is None:
+            business_setting.organization = organization
+            business_setting.save(update_fields=["organization", "updated_at"])
+        return business_setting
+
     def get(self, request, *args, **kwargs):
-        user = request.user
-        try:
-            business_setting = BusinessSetting.objects.get(user=user)
-            serializer = UpdateBusinessSettingSerializer(business_setting)
-            return Response(
-                {
-                    "success": True,
-                    "data": serializer.data
-                }, status=status.HTTP_200_OK
-            )
-        except BusinessSetting.DoesNotExist:
-            raise NotFound("Business setting not found.", status.HTTP_404_NOT_FOUND)
-    
+        business_setting = self.get_business_setting(request.user)
+        serializer = UpdateBusinessSettingSerializer(business_setting)
+        return Response(
+            {
+                "success": True,
+                "data": serializer.data
+            }, status=status.HTTP_200_OK
+        )
+
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
-        user = request.user
-        try:
-            business_setting = BusinessSetting.objects.get(user=user)
-            serializer = UpdateBusinessSettingSerializer(business_setting, data=request.data, partial=True)
-            serializer.is_valid(raise_exception=True)
-            serializer.save()
-            return Response(
-                {
-                    "success": True,
-                    "message": "Business settings updated successfully.",
-                    "data": serializer.data
-                }, status=status.HTTP_200_OK
-            )
-        except BusinessSetting.DoesNotExist:
-            raise NotFound("Business setting not found.", status.HTTP_404_NOT_FOUND)
+        business_setting = self.get_business_setting(request.user)
+        serializer = UpdateBusinessSettingSerializer(business_setting, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(
+            {
+                "success": True,
+                "message": "Business settings updated successfully.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK
+        )
 
 class UserNotificationSettingsViewSet(GenericViewSet):
     serializer_class = UserNotificationSettingsSerializer
     permission_classes = [IsAuthenticated, IsClientUser]
 
     def get_object(self):
-        organization = self.request.user.organization
-        if organization:
-            user_notification, _ = UserNotificationSettings.objects.get_or_create(
-                user=self.request.user, organization=organization
-            )
-        else:
-            user_notification, _ = UserNotificationSettings.objects.get_or_create(
-                user=self.request.user
-            )
+        user = self.request.user
+        organization = get_user_organization_or_404(user)
+        # organization is one-to-one on this model, so the row is per organization.
+        user_notification = (
+            UserNotificationSettings.objects.filter(organization=organization).first()
+            or UserNotificationSettings.objects.filter(user=user).first()
+        )
+        if user_notification is None:
+            user_notification = UserNotificationSettings.objects.create(user=user, organization=organization)
+        elif user_notification.organization_id is None:
+            user_notification.organization = organization
+            user_notification.save(update_fields=["organization", "updated_at"])
         return user_notification
 
     @action(detail=False, methods=["get"], url_path="current")

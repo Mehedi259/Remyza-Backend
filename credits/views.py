@@ -121,7 +121,9 @@ def wallet_data(user):
         "trial": {
             "granted": bool(account.trial_granted_at),
             "credits_granted": settings_obj.trial_credits if account.trial_granted_at else 0,
-            "demo_available": settings_obj.demo_enabled and not sub["is_entitled"],
+            # The demo endpoints (/billing/demo/start/, /billing/demo/messages/send/) are not implemented,
+            # so never advertise the demo; otherwise the app shows a demo flow that can only fail.
+            "demo_available": False,
         },
         "setup_fee": {
             "required": bool(active_sub and active_sub.store_product and active_sub.store_product.plan and active_sub.store_product.plan.setup_fee_enabled),

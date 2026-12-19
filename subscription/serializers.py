@@ -109,6 +109,20 @@ class PurchaseSyncSerializer(serializers.Serializer):
     source = serializers.ChoiceField(choices=("restore", "replay"), default="restore")
     purchases = PurchaseVerificationItemSerializer(many=True)
 
+    def to_internal_value(self, data):
+        # Clients send `platform` once at the top level; each purchase item inherits it when omitted.
+        platform = data.get("platform") if hasattr(data, "get") else None
+        purchases = data.get("purchases") if hasattr(data, "get") else None
+        if platform and isinstance(purchases, list):
+            data = data.copy() if hasattr(data, "copy") else dict(data)
+            data["purchases"] = [
+                {**item, "platform": platform}
+                if isinstance(item, dict) and not item.get("platform")
+                else item
+                for item in purchases
+            ]
+        return super().to_internal_value(data)
+
     def validate_purchases(self, value):
         if len(value) > 50:
             raise serializers.ValidationError("At most 50 purchases can be synchronized at once.")

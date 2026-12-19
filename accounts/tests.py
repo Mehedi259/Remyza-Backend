@@ -433,6 +433,18 @@ class CurrentUserAPIViewTests(TestCase):
         self.assertTrue(response.data["data"]["is_phone_verified"])
         self.assertEqual(response.data["data"]["timezone"], "America/Chicago")
 
+    def test_current_user_includes_read_only_created_at(self):
+        request = self.factory.patch("/api/v1/me/", {"created_at": "2001-01-01T00:00:00Z"}, format="json")
+        force_authenticate(request, user=self.user)
+
+        response = CurrentUserAPIView.as_view()(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertNotEqual(self.user.created_at.year, 2001)
+        self.assertIn("created_at", response.data["data"])
+        self.assertTrue(response.data["data"]["created_at"].startswith(str(self.user.created_at.year)))
+
     def test_patch_rejects_invalid_timezone(self):
         request = self.factory.patch(
             "/api/v1/me/",

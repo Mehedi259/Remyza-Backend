@@ -118,7 +118,9 @@ class AboutUsAdminUpdateView(UpdateAPIView):
     description="Retrieve the Terms and Conditions content for public or authenticated users."
 )
 class TermsAndConditionsPublicView(RetrieveAPIView):
-    permission_classes = [IsAuthenticated]
+    # Public: shown before login/registration.
+    permission_classes = [AllowAny]
+    authentication_classes = []
     serializer_class = TermsAndConditionsSerializer
     
     def get_object(self):
@@ -150,7 +152,9 @@ class TermsAndConditionsAdminUpdateView(UpdateAPIView):
     description="Retrieve the Privacy Policy content for public or authenticated users."
 )
 class PrivacyPolicyPublicView(RetrieveAPIView):
-    permission_classes = [IsAuthenticated]
+    # Public: shown before login/registration.
+    permission_classes = [AllowAny]
+    authentication_classes = []
     serializer_class = PrivacyPolicySerializer
     
     def get_object(self):

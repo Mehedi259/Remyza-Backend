@@ -13,6 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from communications.choices import MessageDirection
+from communications.models import Message
 from .choices import LeadActivityType, LeadSource, LeadStage
 from .models import Contact, Lead, LeadActivity
 from .serializers import (
@@ -26,11 +27,16 @@ from .serializers import (
     LeadDetailSerializer,
     LeadInboxSerializer,
     LeadInboxPaginatedResponseSerializer,
+    LeadActivitySerializer,
+    LeadMarkReadResponseSerializer,
     LeadListResponseSerializer,
     LeadMessagePaginatedResponseSerializer,
     LeadMessageSerializer,
+    LeadNoteCreateSerializer,
     LeadSerializer,
     LeadStatsSerializer,
+    INVALID_PHONE_MESSAGE,
+    is_valid_e164,
     normalize_contact_number,
 )
 
@@ -184,6 +190,7 @@ class ContactViewSet(OrganizationScopedMixin, viewsets.ModelViewSet):
         created = []
         duplicates = []
         errors = []
+        invalid_count = 0
         seen_numbers = set()
 
         for row_number, row in enumerate(reader, start=2):
@@ -197,6 +204,18 @@ class ContactViewSet(OrganizationScopedMixin, viewsets.ModelViewSet):
 
             if not contact_number:
                 errors.append({"row": row_number, "reason": "phone_number is required."})
+                continue
+
+            if not is_valid_e164(contact_number):
+                invalid_count += 1
+                errors.append(
+                    {
+                        "row": row_number,
+                        "phone_number": raw_phone,
+                        "contact_number": contact_number,
+                        "reason": INVALID_PHONE_MESSAGE,
+                    }
+                )
                 continue
 
             duplicate_payload = {
@@ -239,6 +258,7 @@ class ContactViewSet(OrganizationScopedMixin, viewsets.ModelViewSet):
                 "created_count": len(created),
                 "duplicate_count": len(duplicates),
                 "error_count": len(errors),
+                "invalid_count": invalid_count,
                 "duplicates": duplicates,
                 "errors": errors,
                 "created": created,
@@ -251,13 +271,19 @@ class ContactViewSet(OrganizationScopedMixin, viewsets.ModelViewSet):
 class LeadViewSet(OrganizationScopedMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     pagination_class = LeadPagination
-    http_method_names = ["get", "patch", "head", "options"]
+    # "post" is only routed for the detail actions below (mark-read, notes); the viewset has no
+    # CreateModelMixin, so POST on the list/detail routes still returns 405.
+    http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_serializer_class(self):
         if self.action == "retrieve":
             return LeadDetailSerializer
         if self.action == "inbox":
             return LeadInboxSerializer
+        if self.action == "notes":
+            return LeadNoteCreateSerializer
+        if self.action == "mark_read":
+            return LeadMarkReadResponseSerializer
         return LeadSerializer
 
     def get_queryset(self):
@@ -343,16 +369,24 @@ class LeadViewSet(OrganizationScopedMixin, mixins.ListModelMixin, mixins.Retriev
 
     @extend_schema(
         summary="Update lead status",
-        description="Updates lead pipeline fields such as stage. If stage changes, a lead activity is recorded automatically.",
+        description=(
+            "Updates lead pipeline fields such as stage and ai_enabled. If stage changes, a lead activity is recorded "
+            "automatically. Changing ai_enabled also updates all of the lead's conversations. Enabling AI for an "
+            "opted-out lead is rejected with 400."
+        ),
         request=LeadSerializer,
         responses={200: LeadSerializer},
     )
     def partial_update(self, request, *args, **kwargs):
         return super().partial_update(request, *args, **kwargs)
 
+    @transaction.atomic
     def perform_update(self, serializer):
         old_stage = serializer.instance.stage
         lead = serializer.save()
+        if "ai_enabled" in serializer.validated_data:
+            # Keep every conversation in sync so inbound auto-replies honour the lead-level toggle.
+            lead.conversations.exclude(ai_enabled=lead.ai_enabled).update(ai_enabled=lead.ai_enabled)
         if old_stage != lead.stage:
             create_activity(
                 lead,
@@ -376,7 +410,10 @@ class LeadViewSet(OrganizationScopedMixin, mixins.ListModelMixin, mixins.Retriev
     )
     @action(detail=False, methods=["get"], url_path="inbox")
     def inbox(self, request):
-        organization = self.get_organization_or_raise()
+        organization = self.get_organization()
+        if not organization:
+            page = self.paginate_queryset(Lead.objects.none())
+            return self.get_paginated_response(LeadInboxSerializer(page or [], many=True).data)
         queryset = (
             Lead.objects.filter(organization=organization, messages__isnull=False)
             .select_related("contact")
@@ -425,6 +462,10 @@ class LeadViewSet(OrganizationScopedMixin, mixins.ListModelMixin, mixins.Retriev
     @action(detail=False, methods=["get"], url_path="stats")
     def stats(self, request):
         queryset = self.get_queryset()
+        outbound_messages = Message.objects.filter(
+            lead__in=queryset.values("pk"),
+            direction=MessageDirection.OUTBOUND,
+        )
         return Response(
             {
                 "total": queryset.count(),
@@ -432,5 +473,38 @@ class LeadViewSet(OrganizationScopedMixin, mixins.ListModelMixin, mixins.Retriev
                 "warm": queryset.filter(stage__in=WARM_STAGE_VALUES).count(),
                 "cold": queryset.filter(stage__in=COLD_STAGE_VALUES).count(),
                 "opted_out": queryset.filter(is_opted_out=True).count(),
+                "messages_sent": outbound_messages.count(),
+                "ai_replies": outbound_messages.filter(is_ai_generated=True).count(),
             }
         )
+
+    @extend_schema(
+        summary="Mark lead conversation as read",
+        description="Resets the unread message counter on all of this lead's conversations.",
+        request=None,
+        responses={200: LeadMarkReadResponseSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="mark-read")
+    def mark_read(self, request, pk=None):
+        lead = self.get_object()
+        lead.conversations.filter(unread_messages__gt=0).update(unread_messages=0)
+        return Response({"unread_messages": 0}, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        summary="Add a note to a lead",
+        description="Adds a free-text note to the lead's activity timeline. Returns the created activity.",
+        request=LeadNoteCreateSerializer,
+        responses={201: LeadActivitySerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="notes")
+    def notes(self, request, pk=None):
+        lead = self.get_object()
+        serializer = LeadNoteCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        activity = create_activity(
+            lead,
+            LeadActivityType.NOTE_ADDED,
+            "Note Added",
+            serializer.validated_data["text"],
+        )
+        return Response(LeadActivitySerializer(activity).data, status=status.HTTP_201_CREATED)

@@ -54,3 +54,73 @@ class BusinessSettingSerializerTests(TestCase):
         self.assertTrue(serializer.is_valid(), serializer.errors)
         updated = serializer.save()
         self.assertTrue(updated.auto_welcome_message_enabled)
+
+class BusinessSettingAndNotificationAPITests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.user = User.objects.create_user(phone_number="+15550001010", password="pass12345")
+        self.organization = Organization.objects.create(owner=self.user, name="Settings Realty")
+
+    def test_business_settings_requires_authentication(self):
+        self.assertEqual(self.client.get("/api/v1/me/business-settings/").status_code, 401)
+        self.assertEqual(
+            self.client.patch("/api/v1/me/business-settings/", {"auto_reply_enabled": False}, format="json").status_code,
+            401,
+        )
+
+    def test_business_settings_get_creates_missing_row(self):
+        self.client.force_authenticate(self.user)
+        self.assertFalse(BusinessSetting.objects.filter(organization=self.organization).exists())
+
+        response = self.client.get("/api/v1/me/business-settings/")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["success"])
+        setting = BusinessSetting.objects.get(organization=self.organization)
+        self.assertEqual(setting.user, self.user)
+
+    def test_business_settings_patch_creates_missing_row(self):
+        self.client.force_authenticate(self.user)
+
+        response = self.client.patch(
+            "/api/v1/me/business-settings/", {"auto_welcome_message_enabled": True}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(BusinessSetting.objects.get(organization=self.organization).auto_welcome_message_enabled)
+
+    def test_business_settings_without_organization_returns_404(self):
+        user = User.objects.create_user(phone_number="+15550001011", password="pass12345")
+        self.client.force_authenticate(user)
+
+        for response in (
+            self.client.get("/api/v1/me/business-settings/"),
+            self.client.patch("/api/v1/me/business-settings/", {"auto_reply_enabled": False}, format="json"),
+        ):
+            self.assertEqual(response.status_code, 404, response.content)
+            self.assertIn("detail", response.json())
+        self.assertFalse(BusinessSetting.objects.filter(user=user).exists())
+
+    def test_notification_settings_without_organization_returns_404(self):
+        user = User.objects.create_user(phone_number="+15550001012", password="pass12345")
+        self.client.force_authenticate(user)
+
+        for response in (
+            self.client.get("/api/v1/me/notification-settings/current/"),
+            self.client.patch(
+                "/api/v1/me/notification-settings/toggle/", {"field": "push_notification_enabled", "value": False}, format="json"
+            ),
+            self.client.patch("/api/v1/me/notification-settings/all-notification/", {"all_notification": False}, format="json"),
+        ):
+            self.assertEqual(response.status_code, 404, response.content)
+            self.assertIn("detail", response.json())
+
+    def test_notification_settings_with_organization(self):
+        self.client.force_authenticate(self.user)
+
+        response = self.client.get("/api/v1/me/notification-settings/current/")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["success"])

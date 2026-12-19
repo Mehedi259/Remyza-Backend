@@ -458,3 +458,54 @@ class AdminSubscriptionAnalyticsAPIViewTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("from_date", response.data["detail"])
+
+
+class PurchaseSyncSerializerTests(TestCase):
+    def test_items_inherit_top_level_platform(self):
+        from .serializers import PurchaseSyncSerializer
+
+        serializer = PurchaseSyncSerializer(
+            data={
+                "platform": "google",
+                "purchases": [
+                    {"product_id": "chesera_pro_monthly", "verification_data": "token-1"},
+                    {"product_id": "chesera_topup", "verification_data": "token-2", "platform": "google"},
+                ],
+            }
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual([item["platform"] for item in serializer.validated_data["purchases"]], ["google", "google"])
+
+    def test_missing_top_level_platform_is_still_rejected(self):
+        from .serializers import PurchaseSyncSerializer
+
+        serializer = PurchaseSyncSerializer(
+            data={"purchases": [{"product_id": "chesera_pro_monthly", "verification_data": "token-1"}]}
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("platform", serializer.errors)
+
+    @patch("subscription.views.verify_purchase")
+    def test_sync_endpoint_accepts_items_without_platform(self, mocked_verify):
+        from rest_framework.test import APIClient
+
+        mocked_verify.return_value = {"state": "verified", "finish_transaction": True}
+        user = User.objects.create(phone_number="+15550009881")
+        client = APIClient()
+        client.force_authenticate(user)
+
+        response = client.post(
+            "/api/v1/billing/purchases/sync/",
+            {
+                "platform": "apple",
+                "source": "restore",
+                "purchases": [{"product_id": "chesera_pro_monthly", "verification_data": "signed-jws"}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(mocked_verify.call_args.kwargs["platform"], "apple")
+        self.assertTrue(response.json()["data"]["results"][0]["success"])
