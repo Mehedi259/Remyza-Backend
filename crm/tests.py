@@ -530,3 +530,16 @@ class CRMLeadActionsAndValidationTests(TestCase):
         self.assertEqual(data["invalid_count"], 2)
         self.assertEqual({item["row"] for item in data["errors"]}, {3, 4})
         self.assertEqual(list(Contact.objects.values_list("contact_number", flat=True)), ["+15552229999"])
+
+
+class TimeAgoTests(TestCase):
+    def test_recent_activity_reads_just_now(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from crm.serializers import time_ago
+
+        now = timezone.now()
+        self.assertEqual(time_ago(now - timedelta(seconds=10)), "just now")
+        self.assertEqual(time_ago(now - timedelta(minutes=5)), "5 minutes ago")

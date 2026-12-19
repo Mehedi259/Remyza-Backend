@@ -21,7 +21,7 @@ def time_ago(value):
     delta = timezone.now() - value
     seconds = int(delta.total_seconds())
     if seconds < 60:
-        return "today"
+        return "just now"
     minutes = seconds // 60
     if minutes < 60:
         return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
