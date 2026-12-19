@@ -1,0 +1,8 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import LegalRichTextEditor from "./LegalRichTextEditor";
+import { apiRequest } from "@/lib/api";
+
+interface Props { title: string; description: string; initialContent: string; publicPath: string; adminPath: string; }
+export default function LegalDocumentSettings({ title, description, initialContent, publicPath, adminPath }: Props) { const [content, setContent] = useState(initialContent); const [message, setMessage] = useState(""); const [saving, setSaving] = useState(false); useEffect(() => { apiRequest<{ content: string }>(publicPath).then((response) => setContent(response?.content || initialContent)).catch((err) => setMessage(err.message)); }, [publicPath, initialContent]); const save = async () => { setSaving(true); setMessage(""); try { const response = await apiRequest<{ content: string }>(adminPath, { method: "PATCH", body: JSON.stringify({ content }) }); setContent(response.content); setMessage(`${title} saved.`); } catch (err) { setMessage(err instanceof Error ? err.message : `Unable to save ${title}.`); } finally { setSaving(false); } }; return <section className="rounded-2xl border bg-white"><header className="flex items-center justify-between border-b px-6 py-5"><div><h2 className="text-xl font-bold">{title}</h2><p className="text-sm text-slate-500">{description}</p></div><button disabled={saving} onClick={() => void save()} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : "Save changes"}</button></header><div className="p-6"><LegalRichTextEditor value={content} onChange={setContent} /><p className="mt-3 min-h-5 text-sm text-blue-600">{message}</p></div></section>; }
