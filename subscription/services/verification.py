@@ -108,6 +108,7 @@ def _subscription_defaults(owner, product, verified):
         "locked_number_limit": plan.dedicated_numbers if plan else 0,
         "locked_features": list(plan.features) if plan else [],
         "verification_payload": verified.raw,
+        "is_trial_period": bool(verified.is_trial),
     }
 
 
@@ -130,14 +131,25 @@ def _grant_verified_purchase(caller, product, verified):
             "original_transaction_id": verified.original_transaction_id or verified.transaction_id,
         }
         subscription = UserSubscription.objects.select_for_update().filter(**lookup).first()
+        if not subscription and verified.platform == PaymentMediumChoices.GOOGLE and verified.purchase_token:
+            # Google keeps one purchase token across renewals while the order id changes.
+            subscription = UserSubscription.objects.select_for_update().filter(
+                medium=verified.platform, purchase_token=verified.purchase_token
+            ).first()
         defaults = _subscription_defaults(owner, product, verified)
-        if subscription:
+        is_older_transaction = bool(
+            subscription
+            and subscription.current_period_end
+            and verified.period_end
+            and verified.period_end < subscription.current_period_end
+        )
+        if subscription and not is_older_transaction:
             for field, value in defaults.items():
                 if field.startswith("locked_") and getattr(subscription, field):
                     continue
                 setattr(subscription, field, value)
             subscription.save()
-        else:
+        elif not subscription:
             subscription = UserSubscription.objects.create(
                 original_transaction_id=lookup["original_transaction_id"], **defaults
             )
@@ -173,20 +185,37 @@ def _grant_verified_purchase(caller, product, verified):
         if verified.period_end and verified.period_end > now and subscription and subscription.is_active:
             settings_obj = CreditSettings.get_solo()
             expires_at = verified.period_end
-            if settings_obj.rollover_enabled:
-                expires_at = expires_at + relativedelta(months=settings_obj.rollover_months)
-            granted = subscription.locked_monthly_credits
-            grant_credits(
-                account,
-                CreditBucketSource.SUBSCRIPTION,
-                granted,
-                key=f"grant:subscription:{verified.platform}:{verified.transaction_id}",
-                expires_at=expires_at,
-                period_start=verified.period_start,
-                period_end=verified.period_end,
-                store_transaction=store_transaction,
-                note=f"{product.plan.name if product.plan else 'Chesera Pro'} monthly allowance",
-            )
+            if verified.is_trial:
+                # Free trial: a small lead allowance that ends with the trial.
+                granted = settings_obj.trial_credits
+                if granted > 0:
+                    grant_credits(
+                        account,
+                        CreditBucketSource.TRIAL,
+                        granted,
+                        key=f"grant:trial:{verified.platform}:{verified.transaction_id}",
+                        expires_at=expires_at,
+                        period_start=verified.period_start,
+                        period_end=verified.period_end,
+                        store_transaction=store_transaction,
+                        note="Free trial leads",
+                    )
+            else:
+                if settings_obj.rollover_enabled:
+                    expires_at = expires_at + relativedelta(months=settings_obj.rollover_months)
+                plan_leads = product.plan.monthly_credits if product.plan else 0
+                granted = subscription.locked_monthly_credits or plan_leads
+                grant_credits(
+                    account,
+                    CreditBucketSource.SUBSCRIPTION,
+                    granted,
+                    key=f"grant:subscription:{verified.platform}:{verified.transaction_id}",
+                    expires_at=expires_at,
+                    period_start=verified.period_start,
+                    period_end=verified.period_end,
+                    store_transaction=store_transaction,
+                    note=f"{product.plan.name if product.plan else 'Chesera Pro'} monthly leads",
+                )
     elif product.kind == StoreProductKind.CREDIT_PACK:
         granted = product.credits
         grant_credits(
@@ -219,6 +248,7 @@ def verify_purchase(*, user, platform, product_id, verification_data, transactio
             verification_data=verification_data,
             submitted_product_id=expected_product_id,
             product_kind=product.kind,
+            trial_offer_id=product.google_trial_offer_id,
         )
     else:
         raise StoreVerificationError("invalid_purchase", "Unsupported purchase platform.")

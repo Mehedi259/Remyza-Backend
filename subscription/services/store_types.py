@@ -24,6 +24,7 @@ class VerifiedStorePurchase:
     price_amount: Decimal | None = None
     currency: str = "USD"
     already_finalized: bool = False
+    is_trial: bool = False
     raw: dict[str, Any] = field(default_factory=dict)
 
 

@@ -42,6 +42,15 @@ class CreditSettings(BaseModel):
     trial_enabled = models.BooleanField(default=True)
     trial_credits = models.PositiveIntegerField(default=50)
     trial_credit_expiry_days = models.PositiveIntegerField(null=True, blank=True)
+    trial_days = models.PositiveSmallIntegerField(default=7)
+    signup_starter_credits_enabled = models.BooleanField(
+        default=False,
+        help_text="Grant trial leads at sign-up (legacy). The free trial now comes from the store subscription.",
+    )
+    lead_definition_text = models.CharField(
+        max_length=255,
+        default="A lead is one person who messages you. Each person counts once per billing month, no matter how many messages they send.",
+    )
     demo_enabled = models.BooleanField(default=True)
     demo_daily_message_cap = models.PositiveIntegerField(default=30)
 

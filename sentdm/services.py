@@ -24,7 +24,7 @@ from crm.models import AutomatedFollowUp, Contact, FollowUpReminder, Lead, LeadA
 from credits.choices import CreditPurpose, EnforcementMode, UsageType
 from credits.models import CreditSettings, WhatsAppConversationWindow
 from credits.services.pricing import estimate_message_cost
-from credits.services.wallet import InsufficientCredits, charge_inbound, get_credit_account, release_reservation, reserve_credits, settle_reservation
+from credits.services.wallet import InsufficientCredits, charge_lead, current_lead_period, get_credit_account, release_reservation, reserve_credits, settle_reservation
 
 from .choices import SentDMChannel, SentDMCampaignStatus, SentDMMessageDirection, SentDMMessageStatus, SentDMProfileStatus, SentDMWebhookEventStatus, SentDMWhatsAppConnectionSource, SentDMWhatsAppConnectionStatus
 from .client import SentDMClient, SentDMClientError
@@ -1500,54 +1500,28 @@ def store_inbound_sentdm_message(event, profile, lead, conversation, details):
 
 
 def charge_inbound_message(event, profile, lead, details):
+    """Count the sender as a lead (once per billing period). Returns True when covered."""
     if not profile or not profile.organization or not profile.organization.owner:
-        return None
-    account = get_credit_account(profile.organization.owner)
+        return True
+    owner = profile.organization.owner
+    account = get_credit_account(owner)
     channel = (details.get("channel") or SentDMChannel.SMS).lower()
-    credit_settings = CreditSettings.get_solo()
-    usage_type = UsageType.SMS_INBOUND
-    amount = credit_settings.sms_inbound_per_message
-
-    if channel == SentDMChannel.WHATSAPP:
-        existing_window = WhatsAppConversationWindow.objects.filter(
-            account=account,
-            contact_e164=details.get("from_number", ""),
-            expires_at__gt=timezone.now(),
-        ).first()
-        if existing_window:
-            return existing_window.charge_transaction
-        usage_type = UsageType.WHATSAPP_INBOUND
-        amount = credit_settings.whatsapp_inbound_conversation
-
-    provider_id = details.get("message_id") or event.event_id or str(event.pk)
-    txn = charge_inbound(
+    counterparty = details.get("from_number", "") or (lead.contact_number if lead else "")
+    period_key, _, _ = current_lead_period(owner)
+    covered, _ = charge_lead(
         account,
-        amount,
-        key=f"inbound:{provider_id}",
-        usage_type=usage_type,
+        counterparty,
+        period_key=period_key,
+        usage_type=UsageType.WHATSAPP_INBOUND if channel == SentDMChannel.WHATSAPP else UsageType.SMS_INBOUND,
         purpose=CreditPurpose.DIRECT,
         channel=channel,
-        units=1,
-        unit_rate=amount,
-        counterparty=details.get("from_number", ""),
         organization=profile.organization,
         lead=lead,
         reference_type="sentdm_webhook",
         reference_id=str(event.pk),
         sandbox=getattr(settings, "SENTDM_SANDBOX_MODE", True),
     )
-    if channel == SentDMChannel.WHATSAPP:
-        WhatsAppConversationWindow.objects.create(
-            account=account,
-            organization=profile.organization,
-            lead=lead,
-            contact_e164=details.get("from_number", ""),
-            opened_at=timezone.now(),
-            expires_at=timezone.now() + timedelta(hours=credit_settings.whatsapp_window_hours),
-            opened_by="lead",
-            charge_transaction=txn,
-        )
-    return txn
+    return covered
 
 
 def send_control_autoresponse(profile, lead, conversation, text, channel, kind):
@@ -1622,18 +1596,15 @@ def normalize_ai_stage(stage):
 
 
 
-def send_ai_reply_for_inbound(profile, lead, conversation, channel):
+def send_ai_reply_for_inbound(profile, lead, conversation, channel, lead_covered=True):
     if not profile or not lead or not conversation:
         return {"sent": False, "reason": "missing_routing_context"}
     if lead.is_opted_out:
         return {"sent": False, "reason": "lead_opted_out"}
     if not lead.ai_enabled or not conversation.ai_enabled:
         return {"sent": False, "reason": "ai_disabled"}
-
-    account = get_credit_account(profile.organization.owner)
-    credit_settings = CreditSettings.get_solo()
-    if credit_settings.enforcement_mode == EnforcementMode.ENFORCE and account.balance <= 0:
-        return {"sent": False, "reason": "insufficient_credits"}
+    if not lead_covered:
+        return {"sent": False, "reason": "lead_limit_reached"}
 
     history = conversation.messages.order_by("created_at")
     ai_response = AIService().generate_reply_and_stage(history, organization=profile.organization)
@@ -1781,10 +1752,10 @@ def process_sentdm_webhook_event(event):
                 event.mark_processed()
                 return {"processed": True, "action": "help", "keyword": keyword, "lead_id": lead.id}
 
-            charge_inbound_message(event, profile, lead, details)
+            lead_covered = charge_inbound_message(event, profile, lead, details)
 
             try:
-                ai_result = send_ai_reply_for_inbound(profile, lead, conversation, details.get("channel"))
+                ai_result = send_ai_reply_for_inbound(profile, lead, conversation, details.get("channel"), lead_covered=lead_covered)
             except Exception as exc:
                 ai_result = {"sent": False, "reason": "ai_reply_failed", "error": str(exc)}
             event.mark_processed()

@@ -380,3 +380,103 @@ def adjust_credits(account, delta, *, reason, admin, expires_at=None):
     txn.save(update_fields=["kind", "created_by", "updated_at"])
     return settle_reservation(txn)
 
+
+
+def current_lead_period(user, now=None):
+    """Return (period_key, start, end) for lead counting.
+
+    A person is counted once per billing period: the subscription's current
+    period (free trial included) when one is active, otherwise the calendar month.
+    """
+    from subscription.services.purchase import SubscriptionValidationService
+
+    now = now or timezone.now()
+    subscription = SubscriptionValidationService.get_current_subscription(user)
+    start = end = None
+    if subscription:
+        start = subscription.current_period_start or subscription.start_date
+        end = subscription.current_period_end or subscription.expiry_date or subscription.expires_at
+    if not start or (end and end <= now) or start > now:
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return f"m{start:%Y%m}", start, end
+    return f"p{int(start.timestamp())}", start, end
+
+
+def lead_charge_key(account, counterparty, period_key):
+    digits = "".join(char for char in (counterparty or "") if char.isdigit() or char == "+")
+    return f"lead:{account.id}:{digits}:{period_key}"
+
+
+def is_lead_counted(account, counterparty, period_key):
+    return CreditTransaction.objects.filter(
+        idempotency_key=lead_charge_key(account, counterparty, period_key),
+        kind=CreditTransactionKind.INBOUND_CHARGE,
+    ).exists()
+
+
+def leads_counted_in_period(account, period_key):
+    return CreditTransaction.objects.filter(
+        account=account,
+        kind=CreditTransactionKind.INBOUND_CHARGE,
+        idempotency_key__startswith=f"lead:{account.id}:",
+        idempotency_key__endswith=f":{period_key}",
+    ).count()
+
+
+@transaction.atomic
+def charge_lead(account, counterparty, *, period_key, **kwargs):
+    """Count one person as a lead once per billing period.
+
+    Returns (covered, txn). ``covered`` is True when this person is already
+    counted this period or a lead was available to count them now. When no lead
+    is left the message is still stored by the caller, but nothing is recorded
+    here, so the person is counted as soon as leads are added.
+    """
+    key = lead_charge_key(account, counterparty, period_key)
+    existing = CreditTransaction.objects.filter(idempotency_key=key).first()
+    if existing:
+        return True, existing
+    settings_obj = CreditSettings.get_solo()
+    account = CreditAccount.objects.select_for_update().get(pk=account.pk)
+    available = _recompute_locked_balance(account)
+    shadow = settings_obj.enforcement_mode == EnforcementMode.SHADOW
+    if not shadow and available < 1:
+        _queue_balance_alert(account, settings_obj)
+        return False, None
+    txn = CreditTransaction.objects.create(
+        account=account,
+        kind=CreditTransactionKind.INBOUND_CHARGE,
+        transaction_status=CreditTransactionStatus.SETTLED,
+        amount=0 if shadow else -1,
+        usage_type=kwargs.get("usage_type", ""),
+        purpose=kwargs.get("purpose", ""),
+        channel=kwargs.get("channel", ""),
+        direction="inbound",
+        units=1,
+        unit_rate=1,
+        counterparty_e164=counterparty or "",
+        organization=kwargs.get("organization"),
+        lead=kwargs.get("lead"),
+        reference_type=kwargs.get("reference_type", "lead"),
+        reference_id=kwargs.get("reference_id", ""),
+        idempotency_key=key,
+        sandbox=kwargs.get("sandbox", False),
+        balance_after=available,
+        settled_at=timezone.now(),
+        metadata={"shadow": True, "would_charge": 1, "period": period_key} if shadow else {"period": period_key},
+    )
+    if not shadow:
+        bucket = (
+            _live_bucket_queryset(account)
+            .select_for_update()
+            .order_by(F("expires_at").asc(nulls_last=True), "priority", "id")
+            .first()
+        )
+        bucket.remaining -= 1
+        bucket.save(update_fields=["remaining", "updated_at"])
+        CreditTransactionLine.objects.create(transaction=txn, bucket=bucket, amount=-1)
+        txn.balance_after = _recompute_locked_balance(account)
+        txn.save(update_fields=["balance_after", "updated_at"])
+    _queue_balance_alert(account, settings_obj)
+    return True, txn

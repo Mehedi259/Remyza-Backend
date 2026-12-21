@@ -90,7 +90,15 @@ GOOGLE_STATE_MAP = {
 }
 
 
-def verify_google_purchase(*, verification_data, submitted_product_id, product_kind):
+def _google_item_is_trial(item, trial_offer_id=""):
+    phase = item.get("offerPhase") or {}
+    if "freeTrial" in phase:
+        return True
+    offer_id = (item.get("offerDetails") or {}).get("offerId") or ""
+    return bool(trial_offer_id) and offer_id == trial_offer_id and not phase
+
+
+def verify_google_purchase(*, verification_data, submitted_product_id, product_kind, trial_offer_id=""):
     token = verification_data
     if not token:
         raise StoreVerificationError("invalid_purchase", "Google purchase token is required.")
@@ -119,6 +127,7 @@ def verify_google_purchase(*, verification_data, submitted_product_id, product_k
             entitlement_state=state, linked_purchase_token=payload.get("linkedPurchaseToken") or "",
             price_amount=price, currency=currency,
             already_finalized=payload.get("acknowledgementState") == "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+            is_trial=_google_item_is_trial(item, trial_offer_id),
             raw=payload,
         )
 

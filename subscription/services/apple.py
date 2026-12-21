@@ -103,6 +103,22 @@ def _authoritative_transaction(transaction_id, environment, verifier):
         raise StoreUnavailableError("Apple purchase verification failed temporarily.") from exc
 
 
+def _is_free_trial(decoded):
+    """Introductory free-trial transaction (offerType 1 + FREE_TRIAL, or a zero-price intro offer)."""
+    raw_type = getattr(decoded, "rawOfferType", None)
+    offer_type = getattr(decoded, "offerType", None)
+    type_value = raw_type if raw_type is not None else getattr(offer_type, "value", offer_type)
+    if str(type_value) != "1":
+        return False
+    raw_discount = getattr(decoded, "rawOfferDiscountType", None)
+    discount = getattr(decoded, "offerDiscountType", None)
+    discount_value = raw_discount if raw_discount is not None else getattr(discount, "value", discount)
+    if discount_value:
+        return str(discount_value).upper() == "FREE_TRIAL"
+    price = getattr(decoded, "price", None)
+    return price is not None and int(price) == 0
+
+
 def verify_apple_purchase(*, verification_data, submitted_product_id, transaction_id=""):
     if not verification_data or verification_data.count(".") != 2:
         raise StoreVerificationError("invalid_purchase", "Apple verification_data must be a signed transaction JWS.")
@@ -137,10 +153,12 @@ def verify_apple_purchase(*, verification_data, submitted_product_id, transactio
         period_end=_milliseconds_to_datetime(getattr(decoded, "expiresDate", None)),
         price_amount=price_amount,
         currency=str(getattr(decoded, "currency", "") or "USD"),
+        is_trial=_is_free_trial(decoded),
         raw={
             "transaction_id": decoded_transaction_id,
             "original_transaction_id": str(getattr(decoded, "originalTransactionId", "") or ""),
             "product_id": product_id,
             "environment": env_value,
+            "is_trial": _is_free_trial(decoded),
         },
     )

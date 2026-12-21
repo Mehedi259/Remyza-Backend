@@ -415,6 +415,15 @@ class SentDMProfileCreateAPIView(APIView):
                 },
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if subscription and subscription.is_trial_period:
+            return Response(
+                {
+                    "success": False,
+                    "code": "number_requires_paid_subscription",
+                    "message": "Your phone number is set up after your free trial ends and your first payment goes through.",
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         if subscription and subscription.is_test and not CreditSettings.get_solo().sandbox_allows_number_provisioning:
             return Response(
                 {

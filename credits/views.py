@@ -35,7 +35,7 @@ from .serializers import (
     StoreProductSerializer,
 )
 from .services.pricing import estimate_message_cost
-from .services.wallet import adjust_credits, get_credit_account, refresh_account_balance
+from .services.wallet import adjust_credits, current_lead_period, get_credit_account, leads_counted_in_period, refresh_account_balance
 
 
 class CreditPagination(PageNumberPagination):
@@ -52,6 +52,7 @@ def subscription_data(user):
             "product_id": "", "plan_code": None, "current_period_start": None,
             "current_period_end": None, "will_renew": False,
             "grace_period_ends_at": None, "is_test": False, "manage_url": None,
+            "is_trial": False, "trial_ends_at": None,
         }
     platform = subscription.medium or None
     manage_url = None
@@ -71,6 +72,8 @@ def subscription_data(user):
         "grace_period_ends_at": subscription.grace_period_expires_at,
         "is_test": subscription.is_test,
         "manage_url": manage_url,
+        "is_trial": bool(subscription.is_trial_period),
+        "trial_ends_at": (subscription.current_period_end or subscription.expiry_date) if subscription.is_trial_period else None,
     }
 
 
@@ -118,9 +121,12 @@ def wallet_data(user):
         "sending_blocked_reason": None if account.balance > 0 or settings_obj.enforcement_mode == "shadow" else "insufficient_credits",
         "enforcement_mode": settings_obj.enforcement_mode,
         "paused_followups": paused,
+        "leads_counted_this_period": leads_counted_in_period(account, current_lead_period(user)[0]),
         "trial": {
             "granted": bool(account.trial_granted_at),
             "credits_granted": settings_obj.trial_credits if account.trial_granted_at else 0,
+            "active": bool(sub.get("is_trial")),
+            "ends_at": sub.get("trial_ends_at"),
             # The demo endpoints (/billing/demo/start/, /billing/demo/messages/send/) are not implemented,
             # so never advertise the demo; otherwise the app shows a demo flow that can only fail.
             "demo_available": False,
@@ -157,6 +163,7 @@ class BillingCatalogAPIView(APIView):
                 "google_product_id": product.google_product_id,
                 "google_base_plan_id": product.google_base_plan_id,
                 "reference_price_usd": str(product.reference_price_usd),
+                "google_trial_offer_id": product.google_trial_offer_id,
             }
 
         data = {
@@ -183,7 +190,14 @@ class BillingCatalogAPIView(APIView):
                 "email_inbound": settings_obj.email_inbound,
             },
             "rollover": {"enabled": settings_obj.rollover_enabled, "months": settings_obj.rollover_months},
-            "trial": {"enabled": settings_obj.trial_enabled, "credits": settings_obj.trial_credits},
+            "unit": "lead",
+            "lead_definition": settings_obj.lead_definition_text,
+            "trial": {
+                "enabled": settings_obj.trial_enabled,
+                "credits": settings_obj.trial_credits,
+                "days": settings_obj.trial_days,
+                "includes_number": False,
+            },
             "low_balance_threshold_percent": settings_obj.low_balance_threshold_percent,
             "topups_require_active_subscription": settings_obj.topups_require_active_subscription,
             "number_setup_eta_text": settings_obj.number_setup_eta_text,

@@ -19,7 +19,7 @@ def phone_hmac(phone_number):
 
 def grant_starter_credits(user):
     credit_settings = CreditSettings.get_solo()
-    if not credit_settings.trial_enabled or credit_settings.trial_credits <= 0:
+    if not credit_settings.signup_starter_credits_enabled or credit_settings.trial_credits <= 0:
         return None
     claim_key = phone_hmac(user.phone_number)
     with transaction.atomic():

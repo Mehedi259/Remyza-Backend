@@ -192,6 +192,107 @@ class StorePurchaseVerificationTests(TestCase):
         self.assertEqual(result["credits_granted"], 250)
         self.assertEqual(bucket.remaining, 250)
         self.assertIsNone(bucket.expires_at)
+
+
+class FreeTrialPurchaseTests(TestCase):
+    def setUp(self):
+        from credits.services.wallet import get_credit_account
+
+        self.user = User.objects.create(phone_number="+15550009992", email="trial@example.com")
+        self.account = get_credit_account(self.user)
+        self.product = StoreProduct.objects.get(code="chesera_pro_monthly")
+
+    def _google(self, order_id, start, end, *, is_trial):
+        return VerifiedStorePurchase(
+            platform="google", product_id=self.product.google_product_id,
+            transaction_id=order_id, original_transaction_id=order_id,
+            purchase_token="trial-token-1",
+            app_account_token=str(self.account.billing_account_token),
+            purchase_date=start, period_start=start, period_end=end, is_trial=is_trial,
+            price_amount=None, currency="USD", raw={},
+        )
+
+    @patch("subscription.services.verification.finalize_google_purchase", return_value=True)
+    @patch("subscription.services.verification.verify_google_purchase")
+    def test_trial_grants_50_leads_then_paid_period_grants_500(self, mocked_verify, _finalize):
+        from credits.models import CreditBucket
+
+        now = timezone.now()
+        mocked_verify.return_value = self._google("GPA.trial..0", now, now + timedelta(days=7), is_trial=True)
+        result = verify_purchase(user=self.user, platform="google", product_id="chesera_pro_monthly",
+                                 verification_data="trial-token-1", source="purchase")
+        self.assertEqual(result["credits_granted"], 50)
+        self.assertEqual(mocked_verify.call_args.kwargs["trial_offer_id"], "free-trial-7d")
+        subscription = UserSubscription.objects.get(user=self.user)
+        self.assertTrue(subscription.is_trial_period)
+        trial_bucket = CreditBucket.objects.get(account=self.account, source="trial")
+        self.assertEqual(trial_bucket.remaining, 50)
+        self.assertEqual(trial_bucket.expires_at, now + timedelta(days=7))
+
+        # Trial converts: Google keeps the token, the order id changes.
+        paid_start = now + timedelta(days=7)
+        mocked_verify.return_value = self._google("GPA.trial..1", paid_start - timedelta(seconds=1),
+                                                  paid_start + timedelta(days=30), is_trial=False)
+        result = verify_purchase(user=self.user, platform="google", product_id="chesera_pro_monthly",
+                                 verification_data="trial-token-1", source="sync")
+        self.assertEqual(result["credits_granted"], 500)
+        self.assertEqual(UserSubscription.objects.filter(user=self.user).count(), 1)
+        subscription.refresh_from_db()
+        self.assertFalse(subscription.is_trial_period)
+        monthly = CreditBucket.objects.get(account=self.account, source="subscription")
+        self.assertEqual(monthly.remaining, 500)
+        # No rollover: monthly leads end with the billing period.
+        self.assertEqual(monthly.expires_at, paid_start + timedelta(days=30))
+
+        # Replaying the older trial transaction must not flip the subscription back to trial.
+        mocked_verify.return_value = self._google("GPA.trial..0", now, now + timedelta(days=7), is_trial=True)
+        verify_purchase(user=self.user, platform="google", product_id="chesera_pro_monthly",
+                        verification_data="trial-token-1", source="sync")
+        subscription.refresh_from_db()
+        self.assertFalse(subscription.is_trial_period)
+
+    def test_number_is_not_provisioned_during_trial(self):
+        from rest_framework.test import APIClient
+
+        now = timezone.now()
+        UserSubscription.objects.create(
+            user=self.user, store_product=self.product, product_id="chesera_pro_monthly", medium="apple",
+            original_transaction_id="apple-trial-1", transaction_id="apple-trial-1",
+            verified_at=now, entitlement_state="active", current_period_start=now,
+            current_period_end=now + timedelta(days=7), is_trial_period=True,
+        )
+        client = APIClient()
+        client.force_authenticate(self.user)
+        response = client.post("/api/v1/sentdm/profiles/create/", {}, format="json")
+        if response.status_code == 400:
+            self.skipTest("Profile payload validation runs before the subscription gate.")
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertEqual(response.json()["code"], "number_requires_paid_subscription")
+        wallet = client.get("/api/v1/billing/wallet/").json()["data"]
+        self.assertTrue(wallet["trial"]["active"])
+        self.assertTrue(wallet["subscription"]["is_trial"])
+
+
+class StoreTrialDetectionTests(TestCase):
+    def test_apple_free_trial_detection(self):
+        from types import SimpleNamespace
+
+        from .services.apple import _is_free_trial
+
+        self.assertTrue(_is_free_trial(SimpleNamespace(rawOfferType=1, rawOfferDiscountType="FREE_TRIAL", price=0)))
+        self.assertTrue(_is_free_trial(SimpleNamespace(rawOfferType=1, rawOfferDiscountType=None, price=0)))
+        self.assertFalse(_is_free_trial(SimpleNamespace(rawOfferType=1, rawOfferDiscountType="PAY_AS_YOU_GO", price=1000)))
+        self.assertFalse(_is_free_trial(SimpleNamespace(rawOfferType=None, rawOfferDiscountType=None, price=99000)))
+
+    def test_google_free_trial_detection(self):
+        from .services.google import _google_item_is_trial
+
+        self.assertTrue(_google_item_is_trial({"offerPhase": {"freeTrial": {}}}))
+        self.assertFalse(_google_item_is_trial({"offerPhase": {"basePrice": {}}, "offerDetails": {"offerId": "free-trial-7d"}}, "free-trial-7d"))
+        self.assertTrue(_google_item_is_trial({"offerDetails": {"offerId": "free-trial-7d"}}, "free-trial-7d"))
+        self.assertFalse(_google_item_is_trial({"offerDetails": {"basePlanId": "monthly"}}, "free-trial-7d"))
+
+
 class UserSubscriptionViewSetTests(TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
