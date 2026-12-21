@@ -87,3 +87,17 @@ class HealthCheckAPIViewTests(TestCase):
         response = HealthCheckAPIView.as_view()(APIRequestFactory().get("/api/v1/health/"))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, {"status": "ok"})
+
+
+class PublicLegalPagesTests(TestCase):
+    def test_pages_are_public_html(self):
+        for url, text in [
+            ("/legal/privacy/", "Privacy Policy"),
+            ("/legal/terms/", "auto-renewing monthly subscription"),
+            ("/legal/delete-account/", "Delete your account"),
+            ("/support/", "support@trychesera.com"),
+        ]:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertIn("text/html", response["Content-Type"])
+            self.assertContains(response, text)

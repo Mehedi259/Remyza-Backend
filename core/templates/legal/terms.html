@@ -1,0 +1,44 @@
+{% extends "legal/base.html" %}
+{% block content %}
+<p class="muted">Last updated: {{ last_updated }}</p>
+
+<h2>1. Acceptance of terms</h2>
+<p>By accessing or using Chesera, you agree to be bound by these Terms of Use and our <a href="{% url 'legal-privacy' %}">Privacy Policy</a>. If you do not agree, do not use the Service.</p>
+
+<h2>2. Subscriptions and purchases</h2>
+<ul>
+  <li><strong>Chesera Pro</strong> is an auto-renewing monthly subscription at $99 USD per month (or the local equivalent shown in the app). It includes 500 leads per month, one phone number and all features. A lead is one person, counted once per month.</li>
+  <li>New subscribers may receive a 7-day free trial that includes 50 leads. A phone number is assigned once the paid subscription begins. If you do not cancel before the trial ends, the subscription starts and you are charged.</li>
+  <li>Payment is charged to your Apple ID or Google Play account at confirmation of purchase. The subscription renews automatically unless it is cancelled at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the end of the current period.</li>
+  <li>You can manage or cancel your subscription in your App Store or Google Play account settings. Cancelling stops future renewals; the current period stays active until it ends.</li>
+  <li>Extra lead packs (100, 500 or 1,000 leads) are one-time purchases. Purchased extra leads do not expire.</li>
+  <li>Refunds are handled by Apple or Google according to their policies.</li>
+</ul>
+
+<h2>3. Use of the Service</h2>
+<p>You may use Chesera for lawful purposes only. You agree not to use the Service in any way that violates applicable laws or regulations, or that could harm or impair the Service or interfere with anyone else's use of it.</p>
+
+<h2>4. SMS messaging compliance</h2>
+<p>You are solely responsible for ensuring your SMS messaging complies with all applicable laws, including the Telephone Consumer Protection Act (TCPA), the CAN-SPAM Act and applicable state laws. You must obtain proper consent before messaging any contact.</p>
+
+<h2>5. Prohibited uses</h2>
+<p>You may not use Chesera to send spam, unsolicited messages or illegal content, impersonate any person or entity, or engage in conduct that restricts or inhibits anyone's use of the Service.</p>
+
+<h2>6. Account termination</h2>
+<p>You may delete your account at any time in the app. We may suspend or terminate accounts that breach these terms.</p>
+
+<h2>7. Limitation of liability</h2>
+<p>To the extent permitted by law, Chesera is not liable for indirect, incidental, special, consequential or punitive damages, including loss of profits, data or business opportunities. Our total liability shall not exceed the amount you paid us in the twelve months before the claim.</p>
+
+<h2>8. Apple App Store terms</h2>
+<p>If you downloaded the app from the Apple App Store, Apple's <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Standard End User License Agreement</a> also applies. Apple is not responsible for the Service or its content and has no obligation to provide maintenance or support for it.</p>
+
+<h2>9. Governing law</h2>
+<p>These terms are governed by the laws of the State of California, without regard to conflict-of-law provisions.</p>
+
+<h2>10. Changes to these terms</h2>
+<p>We may update these terms. We will post the new version on this page and update the date above. Continued use of the Service after changes means you accept them.</p>
+
+<h2>11. Contact</h2>
+<p>Email <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+{% endblock %}

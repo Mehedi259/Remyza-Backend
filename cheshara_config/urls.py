@@ -20,6 +20,7 @@ urlpatterns = [
     path('api/v1/', include('sentdm.urls')),
     path('api/v1/', include('notifications.urls')),
     path('api/v1/', include('supports.urls')),
+    path('', include('core.legal_urls')),
     
     # CKEditor 5 upload
     path('ckeditor5/', include('django_ckeditor_5.urls')),

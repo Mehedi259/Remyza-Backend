@@ -1,0 +1,40 @@
+{% extends "legal/base.html" %}
+{% block content %}
+<p class="muted">Last updated: {{ last_updated }}</p>
+<p>This policy explains how Chesera ("we", "us") collects, uses and protects information when you use the Chesera mobile app and related services (the "Service").</p>
+
+<h2>1. Information we collect</h2>
+<ul>
+  <li><strong>Account information:</strong> your name, email address, phone number and, if you add one, a profile photo.</li>
+  <li><strong>Business information:</strong> your business name, address, services and the other details you enter during business setup.</li>
+  <li><strong>Leads and contacts:</strong> the names, phone numbers, notes and tags of the leads and contacts you add or import.</li>
+  <li><strong>Messages:</strong> the content of SMS conversations sent and received through your Chesera number.</li>
+  <li><strong>Purchases:</strong> your subscription status and purchase history. Payments are processed by Apple or Google; we never receive your card details.</li>
+  <li><strong>Technical information:</strong> basic device and log information needed to keep the Service secure and working.</li>
+</ul>
+<p>We do not use advertising SDKs and we do not track you across other companies' apps or websites.</p>
+
+<h2>2. How we use information</h2>
+<p>We use the information to provide and operate the Service: to sign you in, deliver and store your SMS conversations, manage your leads, count leads against your plan, and generate AI-powered reply suggestions and follow-up strategies from your conversations. We also use it to provide support, prevent abuse and comply with the law.</p>
+
+<h2>3. Service providers</h2>
+<p>We do not sell or trade your personal information or your lead data. We share information only with service providers that help us run the Service, under confidentiality obligations: cloud hosting (Amazon Web Services), SMS delivery (Sent.dm and its carrier partners), AI processing of message text to suggest replies (OpenAI), email delivery, and Apple and Google for in-app purchases.</p>
+
+<h2>4. Data security and retention</h2>
+<p>We use industry-standard safeguards, including encryption in transit and access controls on our servers. We keep your information for as long as your account is active. When you delete your account, we delete or anonymize your personal information, except where we must keep certain records to meet legal, tax or anti-fraud obligations.</p>
+
+<h2>5. Your rights and choices</h2>
+<p>You can view and update your profile in the app at any time. You can delete your account in the app under <em>Settings &rarr; Delete Account</em>, or by following the steps on our <a href="{% url 'legal-delete-account' %}">account deletion page</a>. You can also email us to ask for a copy of your data or for its deletion.</p>
+
+<h2>6. SMS consent</h2>
+<p>Businesses using Chesera are responsible for obtaining consent before messaging their contacts. Recipients can reply STOP to any message to opt out.</p>
+
+<h2>7. Children</h2>
+<p>The Service is intended for businesses and is not directed to children under 13. We do not knowingly collect information from children.</p>
+
+<h2>8. Changes to this policy</h2>
+<p>We may update this policy from time to time. We will post the new version on this page and update the date above.</p>
+
+<h2>9. Contact</h2>
+<p>For privacy questions or requests, email <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+{% endblock %}

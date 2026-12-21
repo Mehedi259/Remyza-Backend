@@ -1,0 +1,18 @@
+{% extends "legal/base.html" %}
+{% block content %}
+<p>Chesera helps real estate professionals answer every lead by text, with a dedicated business phone number, AI-suggested replies and follow-up plans.</p>
+
+<h2>Contact us</h2>
+<p>Email <a href="mailto:{{ support_email }}">{{ support_email }}</a>. We usually reply within one business day.</p>
+
+<h2>Common questions</h2>
+<p><strong>How do I sign in?</strong> Enter the email address on your account and we send you a one-time code.</p>
+<p><strong>What does Chesera Pro include?</strong> 500 leads a month, one phone number and all features for $99 a month. New subscribers get a 7-day free trial with 50 leads.</p>
+<p><strong>What is a lead?</strong> One person you message, counted once per month no matter how many messages you exchange.</p>
+<p><strong>I need more leads.</strong> Buy an extra lead pack (100, 500 or 1,000 leads) in the app under <em>Settings &rarr; Buy Leads</em>. Extra leads never expire.</p>
+<p><strong>How do I cancel?</strong> Cancel in your App Store or Google Play subscription settings. You keep access until the end of the current period.</p>
+<p><strong>How do I restore a purchase?</strong> Open the plan screen and tap <em>Restore Purchases</em>.</p>
+<p><strong>How do I delete my account?</strong> See <a href="{% url 'legal-delete-account' %}">Delete your account</a>.</p>
+
+<p class="muted"><a href="{% url 'legal-privacy' %}">Privacy Policy</a> &middot; <a href="{% url 'legal-terms' %}">Terms of Use</a></p>
+{% endblock %}
