@@ -1,3 +1,4 @@
+import hmac
 import logging
 
 from django.conf import settings
@@ -63,6 +64,17 @@ def send_registration_otp_sms(*, phone_number, otp, otp_id):
         if admin_fallback_enabled:
             return preserve_for_admin_testing(str(OTPDeliveryError.default_detail))
         raise OTPDeliveryError() from exc
+
+
+def app_review_login_code(email):
+    """Return the fixed store-review OTP for the configured review email, else None."""
+    review_email = getattr(settings, "APP_REVIEW_LOGIN_EMAIL", "") or ""
+    review_otp = getattr(settings, "APP_REVIEW_LOGIN_OTP", "") or ""
+    if not review_email or not (len(review_otp) == 6 and review_otp.isdigit()):
+        return None
+    if not hmac.compare_digest((email or "").strip().lower(), review_email):
+        return None
+    return review_otp
 
 
 def send_login_otp_email(*, email, otp):

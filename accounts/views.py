@@ -1,4 +1,5 @@
 import base64
+import logging
 import csv
 from datetime import timedelta
 from io import BytesIO
@@ -62,7 +63,7 @@ from common.choices import Status
 from django.db import transaction
 from notifications.services import NotificationTemplates, safe_notify
 from credits.services.trial import grant_starter_credits
-from .services import send_login_otp_email, send_password_reset_otp_email, send_registration_otp_sms
+from .services import app_review_login_code, send_login_otp_email, send_password_reset_otp_email, send_registration_otp_sms
 
 
 def mask_email(email):
@@ -70,6 +71,8 @@ def mask_email(email):
     visible = local[:2] if len(local) > 2 else local[:1]
     return f"{visible}{'*' * max(3, len(local) - len(visible))}@{domain}"
 
+
+logger = logging.getLogger(__name__)
 
 
 class ClientSignupAPIView(APIView):
@@ -138,14 +141,19 @@ class ClientSendOTPAPIView(APIView):
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data["email"]
         user = serializer.validated_data["user"]
+        review_code = app_review_login_code(email)
         otp_obj, otp = OTPVerification.objects.create_otp(
             user=user,
             email=email,
             purpose=OTPPurpose.LOGIN,
+            code=review_code,
         )
 
         try:
-            send_login_otp_email(email=email, otp=otp)
+            if review_code:
+                logger.info("Store review login OTP issued for user %s", user.id)
+            else:
+                send_login_otp_email(email=email, otp=otp)
         except Exception:
             if not getattr(settings, "REGISTRATION_OTP_ADMIN_FALLBACK_ENABLED", False):
                 otp_obj.delete()

@@ -301,6 +301,11 @@ SENTDM_OTP_TEMPLATE_NAME = os.getenv("SENTDM_OTP_TEMPLATE_NAME", "")
 REGISTRATION_OTP_ADMIN_FALLBACK_ENABLED = os.getenv(
     "REGISTRATION_OTP_ADMIN_FALLBACK_ENABLED", "False"
 ).strip().lower() in ("true", "1", "yes")
+# App Store / Play review login. When both are set, a login-OTP request for
+# exactly this email gets this fixed 6-digit code and no email is sent, so
+# store reviewers can sign in. Leave both empty outside a store review.
+APP_REVIEW_LOGIN_EMAIL = os.getenv("APP_REVIEW_LOGIN_EMAIL", "").strip().lower()
+APP_REVIEW_LOGIN_OTP = os.getenv("APP_REVIEW_LOGIN_OTP", "").strip()
 SENTDM_WEBHOOK_SECRET = os.getenv("SENTDM_WEBHOOK_SECRET", "")
 # Each Sent webhook endpoint has its own signing secret. Keep the legacy
 # setting as a fallback during the v1-to-v2 rollout so an existing deployment

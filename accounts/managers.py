@@ -33,13 +33,13 @@ class OTPVerificationManager(models.Manager):
         digits = "0123456789"
         return "".join(secrets.choice(digits) for _ in range(length))
 
-    def create_otp(self, *, user, purpose, phone_number="", email="", expiry_minutes=5):
+    def create_otp(self, *, user, purpose, phone_number="", email="", expiry_minutes=5, code=None):
         phone_number = (phone_number or "").strip()
         email = (email or "").strip().lower()
         if bool(phone_number) == bool(email):
             raise ValueError("Provide exactly one OTP destination: phone_number or email.")
 
-        otp = self.generate_otp()
+        otp = code or self.generate_otp()
 
         pending = self.filter(user=user, purpose=purpose, is_used=False)
         if phone_number:

@@ -346,6 +346,77 @@ class ClientEmailOTPLoginAPIViewTests(TestCase):
         mocked_send.assert_called_once()
 
 
+class StoreReviewLoginTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.factory = APIRequestFactory()
+        self.reviewer = User.objects.create(
+            phone_number="+15558882222",
+            email="review@example.com",
+            full_name="Store Reviewer",
+            is_phone_verified=True,
+            user_type="CLIENT",
+        )
+        self.other = User.objects.create(
+            phone_number="+15558883333",
+            email="other@example.com",
+            full_name="Other Agent",
+            is_phone_verified=True,
+            user_type="CLIENT",
+        )
+
+    def _send(self, email):
+        request = self.factory.post("/api/v1/client/auth/send-otp/", {"email": email}, format="json")
+        return ClientSendOTPAPIView.as_view()(request)
+
+    def _verify(self, email, otp):
+        request = self.factory.post(
+            "/api/v1/client/auth/verify-otp/", {"email": email, "otp": otp}, format="json"
+        )
+        return ClientVerifyOTPAPIView.as_view()(request)
+
+    @override_settings(APP_REVIEW_LOGIN_EMAIL="review@example.com", APP_REVIEW_LOGIN_OTP="246810")
+    @patch("accounts.views.send_login_otp_email")
+    def test_review_email_gets_fixed_code_without_sending_email(self, mocked_send):
+        response = self._send("Review@Example.com")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["data"]["delivery_channel"], "email")
+        mocked_send.assert_not_called()
+        verify = self._verify("review@example.com", "246810")
+        self.assertEqual(verify.status_code, 200)
+        self.assertIn("access", verify.data["data"])
+
+    @override_settings(APP_REVIEW_LOGIN_EMAIL="review@example.com", APP_REVIEW_LOGIN_OTP="246810")
+    @patch("accounts.managers.OTPVerificationManager.generate_otp", return_value="135790")
+    @patch("accounts.views.send_login_otp_email")
+    def test_other_emails_still_get_a_random_emailed_code(self, mocked_send, _mocked_generate):
+        self._send("other@example.com")
+
+        mocked_send.assert_called_once_with(email="other@example.com", otp="135790")
+        self.assertEqual(self._verify("other@example.com", "246810").status_code, 400)
+        self.assertEqual(self._verify("other@example.com", "135790").status_code, 200)
+
+    @override_settings(APP_REVIEW_LOGIN_EMAIL="review@example.com", APP_REVIEW_LOGIN_OTP="246810")
+    @patch("accounts.views.send_login_otp_email")
+    def test_review_code_cannot_be_used_without_requesting_it(self, mocked_send):
+        self.assertEqual(self._verify("review@example.com", "246810").status_code, 400)
+
+    @override_settings(APP_REVIEW_LOGIN_EMAIL="review@example.com", APP_REVIEW_LOGIN_OTP="")
+    @patch("accounts.views.send_login_otp_email")
+    def test_disabled_when_code_not_configured(self, mocked_send):
+        self._send("review@example.com")
+
+        mocked_send.assert_called_once()
+
+    @override_settings(APP_REVIEW_LOGIN_EMAIL="review@example.com", APP_REVIEW_LOGIN_OTP="12ab")
+    @patch("accounts.views.send_login_otp_email")
+    def test_disabled_when_code_is_not_six_digits(self, mocked_send):
+        self._send("review@example.com")
+
+        mocked_send.assert_called_once()
+
+
 class AdminEmailLoginAPIViewTests(TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
