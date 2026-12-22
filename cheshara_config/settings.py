@@ -291,6 +291,9 @@ SENTDM_API_BASE = os.getenv("SENTDM_API_BASE", "https://api.sent.dm/v3")
 SENTDM_API_KEY = os.getenv("SENTDM_API_KEY", "")
 SENTDM_ORGANIZATION_ID = os.getenv("SENTDM_ORGANIZATION_ID", "")
 SENTDM_SANDBOX_MODE = os.getenv("SENTDM_SANDBOX_MODE", "True").strip().lower() in ("true", "1", "yes")
+# Sends signup OTPs for real even while SENTDM_SANDBOX_MODE keeps every other
+# message in the sandbox.
+SENTDM_OTP_LIVE_ENABLED = os.getenv("SENTDM_OTP_LIVE_ENABLED", "False").strip().lower() in ("true", "1", "yes")
 SENTDM_SYSTEM_PROFILE_ID = os.getenv("SENTDM_SYSTEM_PROFILE_ID", "")
 SENTDM_OTP_TEMPLATE_ID = os.getenv("SENTDM_OTP_TEMPLATE_ID", "")
 SENTDM_OTP_TEMPLATE_NAME = os.getenv("SENTDM_OTP_TEMPLATE_NAME", "")
@@ -369,6 +372,9 @@ CELERY_BEAT_SCHEDULE = {
 }
 SENTDM_WEBHOOK_ASYNC_ENABLED = os.getenv("SENTDM_WEBHOOK_ASYNC_ENABLED", "True").strip().lower() in ("true", "1", "yes")
 
+# nginx is the only proxy and appends the real client IP last. Without this DRF
+# keys throttles on the whole X-Forwarded-For header, which a client can vary.
+REST_FRAMEWORK["NUM_PROXIES"] = 1
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     "client_signup": os.getenv("CLIENT_SIGNUP_THROTTLE_RATE", "5/hour"),
     "client_login_otp": os.getenv("CLIENT_LOGIN_OTP_THROTTLE_RATE", "5/hour"),

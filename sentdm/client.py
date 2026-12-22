@@ -75,8 +75,11 @@ class SentDMClient:
             response_data["_headers"] = dict(response.headers)
         return response_data
 
-    def with_sandbox(self, payload):
-        if getattr(settings, "SENTDM_SANDBOX_MODE", True):
+    def with_sandbox(self, payload, *, sandbox=None):
+        """Mark a payload as sandbox. ``sandbox`` overrides SENTDM_SANDBOX_MODE."""
+        if sandbox is None:
+            sandbox = getattr(settings, "SENTDM_SANDBOX_MODE", True)
+        if sandbox:
             return {**payload, "sandbox": True}
         return payload
 
@@ -147,6 +150,7 @@ class SentDMClient:
         profile_id=None,
         channels=None,
         idempotency_key=None,
+        sandbox=None,
     ):
         """Send a Sent.dm template message using the documented v3 payload."""
         if bool(template_id) == bool(template_name):
@@ -171,7 +175,7 @@ class SentDMClient:
             "POST",
             "/messages",
             profile_id=profile_id,
-            json=self.with_sandbox(payload),
+            json=self.with_sandbox(payload, sandbox=sandbox),
             idempotency_key=idempotency_key or f"chesera-template-message-{uuid.uuid4()}",
         )
 

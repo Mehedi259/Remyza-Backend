@@ -5,10 +5,11 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
+from rest_framework.throttling import ScopedRateThrottle
 
 from accounts.choices import OTPPurpose
 from accounts.models import OTPVerification, User
-from accounts.services import OTPDeliveryError
+from accounts.services import OTPDeliveryError, send_registration_otp_sms
 from accounts.views import (
     AdminProfileAPIView,
     AdminLoginAPIView,
@@ -258,6 +259,48 @@ class ClientSignupAdminOTPFallbackTests(TestCase):
         self.assertFalse(
             OTPVerification.objects.filter(phone_number=self.payload["phone_number"]).exists()
         )
+
+
+@override_settings(
+    SENTDM_API_KEY="test-key",
+    SENTDM_API_BASE="https://api.sent.dm/v3",
+    SENTDM_SANDBOX_MODE=True,
+    SENTDM_SYSTEM_PROFILE_ID="profile_test",
+    SENTDM_OTP_TEMPLATE_ID="template_test",
+)
+class RegistrationOTPLiveSendTests(TestCase):
+    def _send(self):
+        with patch("sentdm.client.requests.request") as mocked_request:
+            mocked_request.return_value.status_code = 202
+            mocked_request.return_value.headers = {}
+            mocked_request.return_value.json.return_value = {
+                "success": True,
+                "data": {"status": "QUEUED", "recipients": [{"message_id": "msg_test"}]},
+            }
+            send_registration_otp_sms(phone_number="+15558880000", otp="123456", otp_id=1)
+        return mocked_request.call_args.kwargs
+
+    @override_settings(SENTDM_OTP_LIVE_ENABLED=True)
+    def test_live_otp_skips_sandbox_and_sends_as_the_organization(self):
+        kwargs = self._send()
+
+        self.assertNotIn("sandbox", kwargs["json"])
+        self.assertNotIn("x-profile-id", kwargs["headers"])
+        self.assertEqual(kwargs["json"]["template"]["id"], "template_test")
+
+    @override_settings(SENTDM_OTP_LIVE_ENABLED=False)
+    def test_otp_stays_in_sandbox_when_live_sending_is_off(self):
+        kwargs = self._send()
+
+        self.assertTrue(kwargs["json"]["sandbox"])
+        self.assertEqual(kwargs["headers"]["x-profile-id"], "profile_test")
+
+
+class ThrottleClientIPTests(TestCase):
+    def test_spoofed_forwarded_for_does_not_change_throttle_identity(self):
+        request = APIRequestFactory().post("/", HTTP_X_FORWARDED_FOR="1.2.3.4, 203.0.113.9")
+
+        self.assertEqual(ScopedRateThrottle().get_ident(request), "203.0.113.9")
 
 
 class ClientEmailOTPLoginAPIViewTests(TestCase):

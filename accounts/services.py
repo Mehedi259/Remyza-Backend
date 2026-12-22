@@ -21,6 +21,9 @@ def send_registration_otp_sms(*, phone_number, otp, otp_id):
     profile_id = str(getattr(settings, "SENTDM_SYSTEM_PROFILE_ID", "") or "").strip()
     template_id = str(getattr(settings, "SENTDM_OTP_TEMPLATE_ID", "") or "").strip()
     template_name = str(getattr(settings, "SENTDM_OTP_TEMPLATE_NAME", "") or "").strip()
+    # Live OTPs go out from the Sent.dm organization itself: it owns the approved
+    # number, campaign and OTP template, which the system profile does not have.
+    otp_live = bool(getattr(settings, "SENTDM_OTP_LIVE_ENABLED", False))
     admin_fallback_enabled = bool(
         getattr(settings, "REGISTRATION_OTP_ADMIN_FALLBACK_ENABLED", False)
     )
@@ -40,7 +43,7 @@ def send_registration_otp_sms(*, phone_number, otp, otp_id):
             "reason": reason,
         }
 
-    if not profile_id:
+    if not profile_id and not otp_live:
         return preserve_for_admin_testing(
             "Signup SMS is temporarily unavailable because the system Sender Profile is not configured."
         )
@@ -50,20 +53,31 @@ def send_registration_otp_sms(*, phone_number, otp, otp_id):
         )
 
     try:
-        return SentDMClient().send_template_message(
+        result = SentDMClient().send_template_message(
             to=phone_number,
             template_id=template_id or None,
             template_name=None if template_id else template_name,
             parameters={"code": otp},
-            profile_id=profile_id,
+            profile_id=None if otp_live else profile_id,
             channels=["sms"],
             idempotency_key=f"chesera-registration-otp-{otp_id}",
+            sandbox=False if otp_live else None,
         )
     except (SentDMClientError, ValueError) as exc:
         logger.exception("Sent.dm registration OTP delivery failed for OTP id %s", otp_id)
         if admin_fallback_enabled:
             return preserve_for_admin_testing(str(OTPDeliveryError.default_detail))
         raise OTPDeliveryError() from exc
+
+    data = result.get("data") if isinstance(result, dict) else None
+    recipients = (data or {}).get("recipients") or [{}]
+    logger.info(
+        "Registration OTP %s accepted by Sent.dm (live=%s, message_id=%s)",
+        otp_id,
+        otp_live,
+        recipients[0].get("message_id"),
+    )
+    return result
 
 
 def app_review_login_code(email):
