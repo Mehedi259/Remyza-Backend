@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnalyticsMetricsGrid } from "./AnalyticsMetricsGrid";
 import { MessageVolumeChart } from "./MessageVolumeChart";
 import { DistributionSection } from "./DistributionSection";
 import { apiRequest } from "@/lib/api";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import type { AdminRevenueAnalytics, ApiEnvelope } from "@/types/admin";
 
 const ranges = [
@@ -18,16 +19,20 @@ export default function AnalyticsDashboardPage() {
   const [data, setData] = useState<AdminRevenueAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const load = useCallback(async () => {
+  const requestSequence = useRef(0);
+  const load = useCallback(async (silent = false) => {
     if (period === "custom" && (!fromDate || !toDate)) return;
-    setLoading(true); setError("");
+    const sequence = ++requestSequence.current;
+    if (!silent) setLoading(true);
+    setError("");
     const params = new URLSearchParams({ period });
     if (period === "custom") { params.set("from_date", fromDate); params.set("to_date", toDate); }
-    try { const response = await apiRequest<ApiEnvelope<AdminRevenueAnalytics>>(`admin/revenue/analytics/?${params}`); setData(response.data); }
-    catch (err) { setError(err instanceof Error ? err.message : "Unable to load analytics."); }
-    finally { setLoading(false); }
+    try { const response = await apiRequest<ApiEnvelope<AdminRevenueAnalytics>>(`admin/revenue/analytics/?${params}`); if (sequence === requestSequence.current) setData(response.data); }
+    catch (err) { if (sequence === requestSequence.current) setError(err instanceof Error ? err.message : "Unable to load analytics."); }
+    finally { if (sequence === requestSequence.current) setLoading(false); }
   }, [period, fromDate, toDate]);
   useEffect(() => { void load(); }, [load]);
+  useAutoRefresh(() => void load(true));
 
   return <main className="min-h-screen w-full bg-[#F8FAFC] space-y-6">
     <div className="flex flex-col lg:flex-row lg:items-center gap-3 border-b pb-3">

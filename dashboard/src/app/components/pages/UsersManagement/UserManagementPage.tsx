@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, Search } from "lucide-react";
 
 import { apiRequest, formatDate, formatNumber } from "@/lib/api";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import type { AdminUserDetail, AdminUserListItem, AdminUserSummary, ApiEnvelope, PaginatedData } from "@/types/admin";
 import { useDashboard } from "@/providers/DashboardStateProvider";
 import DataTable, { type ColumnDef } from "../../shared/CommonTable/Data-Table";
@@ -35,9 +36,9 @@ export default function UserManagement() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { isExportModalOpen, setIsExportModalOpen, isViewModalOpen, setIsViewModalOpen } = useDashboard();
 
-  const loadUsers = useCallback(async () => {
+  const loadUsers = useCallback(async (silent = false) => {
     const sequence = ++requestSequence.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError("");
     const params = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
     if (search.trim()) params.set("search", search.trim());
@@ -56,7 +57,8 @@ export default function UserManagement() {
     }
   }, [page, search, plan, activeFilter]);
 
-  useEffect(() => { const timer = window.setTimeout(loadUsers, search ? 350 : 0); return () => window.clearTimeout(timer); }, [loadUsers, search]);
+  useEffect(() => { const timer = window.setTimeout(() => void loadUsers(), search ? 350 : 0); return () => window.clearTimeout(timer); }, [loadUsers, search]);
+  useAutoRefresh(() => void loadUsers(true));
 
   const viewUser = async (row: UserRow) => {
     setSelectedUser(null); setDetailLoading(true); setIsViewModalOpen(true);

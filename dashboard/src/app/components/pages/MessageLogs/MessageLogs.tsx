@@ -1,14 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, MessageSquare, Search, XCircle } from "lucide-react";
 import DataTable, { type ColumnDef } from "../../shared/CommonTable/Data-Table";
 import CustomPagination from "../../shared/custom/custom-pagination";
 import { DetailViewExample } from "../../shared/Modals/DetailViewExample";
 import { ConversationThreadModal } from "../../shared/Modals/ConversationThreadModal";
-import { UserProfileModal } from "../../shared/Modals/UserProfileModal";
+import UserDetailsModal from "../../shared/Modals/user-details-modal";
 import { apiRequest, formatDate, formatNumber } from "@/lib/api";
-import type { AdminMessageDetail, AdminMessageListItem, ApiEnvelope } from "@/types/admin";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
+import type { AdminMessageDetail, AdminMessageListItem, AdminUserDetail, ApiEnvelope } from "@/types/admin";
 
 interface MessageListData {
   summary: { total_messages: number; delivered_or_sent_messages: number; failed_messages: number };
@@ -33,21 +34,36 @@ export default function MessageLogs() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [conversationOpen, setConversationOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profile, setProfile] = useState<AdminUserDetail | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const requestSequence = useRef(0);
   const pageSize = 10;
 
   useEffect(() => { const timer = setTimeout(() => { setDebouncedSearch(search); setPage(1); }, 350); return () => clearTimeout(timer); }, [search]);
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
+  const load = useCallback(async (silent = false) => {
+    const sequence = ++requestSequence.current;
+    if (!silent) setLoading(true);
+    setError("");
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
     if (debouncedSearch) params.set("search", debouncedSearch);
     if (status) params.set("status", status);
     if (direction) params.set("direction", direction);
     if (channel) params.set("channel", channel);
-    try { const response = await apiRequest<ApiEnvelope<MessageListData>>(`admin/messages/?${params}`); setData(response.data); }
-    catch (err) { setError(err instanceof Error ? err.message : "Unable to load messages."); }
-    finally { setLoading(false); }
+    try { const response = await apiRequest<ApiEnvelope<MessageListData>>(`admin/messages/?${params}`); if (sequence === requestSequence.current) setData(response.data); }
+    catch (err) { if (sequence === requestSequence.current) setError(err instanceof Error ? err.message : "Unable to load messages."); }
+    finally { if (sequence === requestSequence.current) setLoading(false); }
   }, [page, debouncedSearch, status, direction, channel]);
   useEffect(() => { void load(); }, [load]);
+  useAutoRefresh(() => void load(true));
+
+  const viewProfile = async () => {
+    setDetailOpen(false); setConversationOpen(false); setProfile(null); setProfileOpen(true);
+    if (!selected?.user.id) return;
+    setProfileLoading(true);
+    try { const response = await apiRequest<ApiEnvelope<AdminUserDetail>>(`admin/users/${selected.user.id}/`); setProfile(response.data); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to load user details."); setProfileOpen(false); }
+    finally { setProfileLoading(false); }
+  };
 
   const inspect = async (row: AdminMessageListItem) => {
     setDetailOpen(true); setDetailLoading(true); setSelected(null);
@@ -76,7 +92,7 @@ export default function MessageLogs() {
     <div className="bg-white rounded-[24px] border border-slate-100 overflow-hidden">
       <div className="p-5 border-b flex flex-col xl:flex-row gap-3">
         <div className="relative flex-1"><Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search message, user, contact or phone..." className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-xs font-semibold" /></div>
-        <Filter value={status} onChange={(value) => { setStatus(value); setPage(1); }} label="All statuses" options={["sent", "delivered", "failed", "received", "queued"]} />
+        <Filter value={status} onChange={(value) => { setStatus(value); setPage(1); }} label="All statuses" options={["pending", "queued", "sent", "delivered", "failed"]} />
         <Filter value={direction} onChange={(value) => { setDirection(value); setPage(1); }} label="All directions" options={["sent", "received"]} />
         <Filter value={channel} onChange={(value) => { setChannel(value); setPage(1); }} label="All channels" options={["sms", "rcs", "whatsapp"]} />
       </div>
@@ -84,9 +100,9 @@ export default function MessageLogs() {
       {loading ? <p className="p-10 text-center text-sm text-slate-400">Loading messages...</p> : <DataTable title="Message Logs" columns={columns} data={data.results} onRowView={(row) => void inspect(row)} />}
       <CustomPagination currentPage={page} entriesPerPage={pageSize} totalEntries={data.count} totalPages={totalPages} onPageChange={setPage} itemLabel="messages" />
     </div>
-    <DetailViewExample isOpen={detailOpen} onClose={() => setDetailOpen(false)} data={selected} loading={detailLoading} onViewUser={() => { setDetailOpen(false); setProfileOpen(true); }} onViewConversation={() => { setDetailOpen(false); setConversationOpen(true); }} />
-    <ConversationThreadModal isOpen={conversationOpen} onClose={() => setConversationOpen(false)} conversationId={selected?.conversation_id} onViewUser={() => { setConversationOpen(false); setProfileOpen(true); }} />
-    <UserProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} onViewConversation={() => { setProfileOpen(false); setConversationOpen(true); }} />
+    <DetailViewExample isOpen={detailOpen} onClose={() => setDetailOpen(false)} data={selected} loading={detailLoading} onViewUser={() => void viewProfile()} onViewConversation={() => { setDetailOpen(false); setConversationOpen(true); }} />
+    <ConversationThreadModal isOpen={conversationOpen} onClose={() => setConversationOpen(false)} conversationId={selected?.conversation_id} onViewUser={() => void viewProfile()} />
+    <UserDetailsModal isOpen={profileOpen} userData={profile} isLoading={profileLoading} onClose={() => { setProfileOpen(false); setProfile(null); }} />
   </div>;
 }
 

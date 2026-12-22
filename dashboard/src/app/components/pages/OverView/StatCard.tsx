@@ -37,11 +37,7 @@ export default function StatCard({ title, value, change, icon: Icon, variant }: 
           </p>
         </div>
 
-        {/* Growth Rate / Status Indicator */}
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#10B981]">
-          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-          </svg>
+        <div className="text-xs font-semibold text-[#64748B]">
           <span>{change}</span>
         </div>
       </div>

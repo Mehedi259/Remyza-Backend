@@ -257,7 +257,7 @@ export default function ExportCsvModal({
             </p>
           </div>
 
-          {/* Option Segment D: Live Mock File Preview Container Card */}
+          {/* Option Segment D: File summary */}
           <div className="rounded-xl bg-[#F8FAFC] border border-slate-100 p-4 flex items-center gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-slate-100 shadow-sm text-slate-400">
               <FileText className="h-5 w-5 text-[#0052CC]" />

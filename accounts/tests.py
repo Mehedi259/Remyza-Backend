@@ -31,7 +31,7 @@ from business.models import Organization
 from common.choices import Status
 from core.models import BusinessType
 from crm.models import Lead
-from subscription.models import UserSubscription
+from subscription.models import StoreProduct, UserSubscription
 from sentdm.choices import SentDMCampaignStatus, SentDMMessageDirection, SentDMProfileStatus, SentDMWhatsAppConnectionSource, SentDMWhatsAppConnectionStatus
 from sentdm.models import SentDMCampaign, SentDMMessage, SentDMProfile
 
@@ -985,6 +985,11 @@ class AdminUserManagementAPIViewTests(TestCase):
         self.organization.save(update_fields=["business_type", "updated_at"])
         self.user.last_activity_at = timezone.now() - timedelta(hours=2)
         self.user.save(update_fields=["last_activity_at", "updated_at"])
+        self.store_product = StoreProduct.objects.create(
+            code="test_pro_monthly",
+            kind="subscription",
+            reference_price_usd="99.00",
+        )
         UserSubscription.objects.create(
             user=self.user,
             organization=self.organization,
@@ -993,6 +998,8 @@ class AdminUserManagementAPIViewTests(TestCase):
             medium="apple",
             transaction_id="txn-admin-user-list",
             is_subscription_active=True,
+            store_product=self.store_product,
+            entitlement_state="active",
             verified_at=timezone.now(),
             expiry_date=timezone.now() + timedelta(days=30),
         )
@@ -1060,7 +1067,7 @@ class AdminUserManagementAPIViewTests(TestCase):
         self.assertGreaterEqual(response.data["data"]["days_active"], 0)
         self.assertEqual(response.data["data"]["response_rate"], 0.0)
         self.assertEqual(response.data["data"]["subscription"]["plan"], "pro")
-        self.assertEqual(response.data["data"]["subscription"]["price"], "$84/month")
+        self.assertEqual(response.data["data"]["subscription"]["price"], "$99.00/month")
         self.assertEqual(response.data["data"]["messages_sent_count"], 1)
 
     def test_admin_can_toggle_user_active_status(self):

@@ -20,7 +20,7 @@ type DashboardContextType = {
 const DashboardContext = createContext<DashboardContextType | null>(null);
 
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [openNotificationsModal, setOpenNotificationsModal] = useState(false);
   const [openProfileModal, setOpenProfileModal] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);

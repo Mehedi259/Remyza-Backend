@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, DollarSign, Target, Users } from "lucide-react";
 import { apiRequest, formatCurrency, formatNumber } from "@/lib/api";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import type { ApiEnvelope } from "@/types/admin";
 import StatCard, { type StatCardProps } from "./StatCard";
 
@@ -11,7 +12,9 @@ type UserAnalytics = ApiEnvelope<{ summary: { total_users: number; active_subscr
 export default function Stats() {
   const [summary, setSummary] = useState({ total_users: 0, active_subscriptions: 0, monthly_revenue: "0", total_leads_captured: 0 });
   const [error, setError] = useState("");
-  useEffect(() => { apiRequest<UserAnalytics>("admin/users/analytics/?year=this_year").then((response) => setSummary(response.data.summary)).catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load dashboard metrics.")); }, []);
+  const load = useCallback(() => { apiRequest<UserAnalytics>("admin/users/analytics/?year=this_year").then((response) => { setSummary(response.data.summary); setError(""); }).catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load dashboard metrics.")); }, []);
+  useEffect(() => { load(); }, [load]);
+  useAutoRefresh(load);
   const dataset: StatCardProps[] = [
     { title: "Total Users", value: formatNumber(summary.total_users), change: "Live total", icon: Users, variant: "blue" },
     { title: "Active Subscriptions", value: formatNumber(summary.active_subscriptions), change: "Currently active", icon: CheckCircle2, variant: "green" },

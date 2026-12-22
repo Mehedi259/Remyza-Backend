@@ -458,10 +458,16 @@ class AdminUserManagementMixin:
     def get_plan_price(self, subscription):
         if not subscription:
             return ""
-        amount = subscription.amount
-        currency = subscription.currency_code or "USD"
+        if subscription.locked_price is not None:
+            amount, currency = subscription.locked_price, subscription.locked_currency or "USD"
+        else:
+            amount, currency = subscription.amount, subscription.currency_code or "USD"
         if amount is None:
-            return "$84/month" if subscription.is_active else ""
+            # The store has not reported a price yet, so show the plan's own.
+            if not (subscription.is_active and subscription.store_product):
+                return ""
+            amount = subscription.store_product.reference_price_usd
+            currency = "USD"
         symbol = "$" if currency.upper() == "USD" else f"{currency.upper()} "
         return f"{symbol}{amount}/month"
 

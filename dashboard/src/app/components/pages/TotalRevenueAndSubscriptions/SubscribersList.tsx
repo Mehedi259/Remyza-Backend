@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { apiRequest, formatCurrency, formatDate } from "@/lib/api";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import type { ApiEnvelope, PaginatedData } from "@/types/admin";
 import CustomPagination from "../../shared/custom/custom-pagination";
 
@@ -13,8 +14,10 @@ const PAGE_SIZE = 10;
 
 export default function SubscribersList() {
   const [rows, setRows] = useState<Subscriber[]>([]); const [count, setCount] = useState(0); const [page, setPage] = useState(1); const [search, setSearch] = useState(""); const [plan, setPlan] = useState(""); const [active, setActive] = useState(""); const [error, setError] = useState(""); const [loading, setLoading] = useState(true); const [selected, setSelected] = useState<SubscriberDetail | null>(null); const [detailLoading, setDetailLoading] = useState(false);
-  const load = useCallback(async () => { setLoading(true); const params = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) }); if (search.trim()) params.set("search", search.trim()); if (plan) params.set("plan", plan); if (active) params.set("is_active", active); try { const response = await apiRequest<ApiEnvelope<PaginatedData<Subscriber>>>(`admin/subscriptions/?${params}`); setRows(response.data.results); setCount(response.data.count); setError(""); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load subscribers."); } finally { setLoading(false); } }, [page, search, plan, active]);
-  useEffect(() => { const timer = window.setTimeout(load, search ? 350 : 0); return () => window.clearTimeout(timer); }, [load, search]);
+  const requestSequence = useRef(0);
+  const load = useCallback(async (silent = false) => { const sequence = ++requestSequence.current; if (!silent) setLoading(true); const params = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) }); if (search.trim()) params.set("search", search.trim()); if (plan) params.set("plan", plan); if (active) params.set("is_active", active); try { const response = await apiRequest<ApiEnvelope<PaginatedData<Subscriber>>>(`admin/subscriptions/?${params}`); if (sequence !== requestSequence.current) return; setRows(response.data.results); setCount(response.data.count); setError(""); } catch (cause) { if (sequence === requestSequence.current) setError(cause instanceof Error ? cause.message : "Unable to load subscribers."); } finally { if (sequence === requestSequence.current) setLoading(false); } }, [page, search, plan, active]);
+  useEffect(() => { const timer = window.setTimeout(() => void load(), search ? 350 : 0); return () => window.clearTimeout(timer); }, [load, search]);
+  useAutoRefresh(() => void load(true));
   const view = async (subscriber: Subscriber) => { setSelected(null); setDetailLoading(true); try { const response = await apiRequest<ApiEnvelope<SubscriberDetail>>(`admin/subscriptions/${subscriber.user_id}/`); setSelected(response.data); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load subscriber details."); } finally { setDetailLoading(false); } };
   return <section className="space-y-4"><div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end"><div><h2 className="text-lg font-bold text-slate-900">Subscribers List</h2><p className="text-sm text-slate-500">Registered users across all subscription tiers</p></div><div className="flex flex-wrap gap-2"><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search subscribers" className="rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none" /></div><select value={plan} onChange={(event) => { setPlan(event.target.value); setPage(1); }} className="rounded-xl border border-slate-200 px-3 text-sm"><option value="">All plans</option><option value="pro">Pro</option><option value="trial">Trial</option><option value="free">Free</option></select><select value={active} onChange={(event) => { setActive(event.target.value); setPage(1); }} className="rounded-xl border border-slate-200 px-3 text-sm"><option value="">All statuses</option><option value="true">Active</option><option value="false">Suspended</option></select></div></div>
     {error && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>}

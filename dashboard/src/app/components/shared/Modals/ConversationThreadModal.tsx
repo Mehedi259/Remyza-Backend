@@ -23,16 +23,19 @@ export function ConversationThreadModal({ isOpen, onClose, onViewUser, conversat
   const [data, setData] = useState<ConversationData | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const load = useCallback(async () => {
     if (!isOpen || !conversationId) return;
-    setLoading(true);
+    setLoading(true); setError("");
     try {
       const response = await apiRequest<ApiEnvelope<ConversationData>>(`admin/conversations/${conversationId}/messages/?page=${page}&page_size=20`);
       setData(response.data);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load the conversation.");
     } finally { setLoading(false); }
   }, [conversationId, isOpen, page]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (isOpen) setPage(1); }, [isOpen, conversationId]);
+  useEffect(() => { if (isOpen) { setPage(1); setData(null); } }, [isOpen, conversationId]);
 
   return <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
     <DialogContent className="p-0 gap-0 w-[calc(100%-2rem)] sm:max-w-2xl max-h-[92vh] flex flex-col rounded-[24px] overflow-hidden">
@@ -43,7 +46,8 @@ export function ConversationThreadModal({ isOpen, onClose, onViewUser, conversat
       </div>
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 min-h-80">
         {loading && <p className="text-sm text-slate-400">Loading conversation...</p>}
-        {!loading && !data?.results.length && <p className="text-sm text-slate-400">No messages found.</p>}
+        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {!loading && !error && !data?.results.length && <p className="text-sm text-slate-400">No messages found.</p>}
         {data?.results.map((message) => {
           const outgoing = message.direction.toLowerCase() === "sent";
           const status = typeof message.status === "string" ? message.status : String(message.status?.status || "");

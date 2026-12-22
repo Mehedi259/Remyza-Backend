@@ -5,11 +5,14 @@ import { formatNumber } from "@/lib/api";
 interface Item { label: string; count: number; percent: number; change_percent?: number }
 
 export function DistributionSection({ subscribers, leads }: { subscribers: Item[]; leads: Item[] }) {
-  const totalSubscribers = subscribers.reduce((sum, item) => sum + item.count, 0);
-  const totalLeads = leads.reduce((sum, item) => sum + item.count, 0);
+  // The API sends `total_*` rows next to the parts, so adding every row counts people twice.
+  const planRows = subscribers.filter((item) => !item.label.startsWith("total_"));
+  const totalUsers = planRows.reduce((sum, item) => sum + item.count, 0);
+  const leadRows = leads.filter((item) => !item.label.startsWith("total_"));
+  const totalLeads = leads.find((item) => item.label === "total_leads")?.count ?? 0;
   return <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <Panel title="Subscription Breakdown" total={totalSubscribers}>{subscribers.map((item, index) => <DistributionRow key={item.label} item={item} color={["bg-blue-600", "bg-emerald-500", "bg-slate-400"][index % 3]} />)}</Panel>
-    <Panel title="Lead Status Distribution" total={totalLeads}>{leads.map((item) => <DistributionRow key={item.label} item={item} color={item.label.toLowerCase().includes("hot") ? "bg-rose-500" : item.label.toLowerCase().includes("warm") ? "bg-amber-500" : "bg-blue-500"} />)}</Panel>
+    <Panel title="Subscription Breakdown" total={totalUsers}>{planRows.map((item, index) => <DistributionRow key={item.label} item={item} color={["bg-blue-600", "bg-emerald-500", "bg-slate-400"][index % 3]} />)}</Panel>
+    <Panel title="Lead Status Distribution" total={totalLeads}>{leadRows.map((item) => <DistributionRow key={item.label} item={item} color={item.label.toLowerCase().includes("hot") ? "bg-rose-500" : item.label.toLowerCase().includes("warm") ? "bg-amber-500" : "bg-blue-500"} />)}</Panel>
   </div>;
 }
 
