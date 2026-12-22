@@ -384,6 +384,15 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
       "password_reset_verify": os.getenv("PASSWORD_RESET_VERIFY_THROTTLE_RATE", "10/hour"),
 }
 
+# Django logs only its own loggers at INFO. Include the accounts app so OTP
+# deliveries can be traced by their Sent.dm message id.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"accounts": {"handlers": ["console"], "level": "INFO"}},
+}
+
 # Channels / WebSocket notifications
 CHANNEL_LAYERS = {
     "default": {
