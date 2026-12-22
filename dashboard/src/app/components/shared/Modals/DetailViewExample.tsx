@@ -50,7 +50,7 @@ export function DetailViewExample({ isOpen, onClose, onViewUser, onViewConversat
         </div>
         <div className="px-6 py-4 border-t flex items-center justify-between">
           <div className="flex gap-4 text-xs font-bold text-[#004BCE]">
-            <button onClick={onViewUser} className="inline-flex items-center gap-1"><User className="h-3.5 w-3.5" /> View User</button>
+            <button onClick={onViewUser} disabled={!data?.user.id} className="inline-flex items-center gap-1 disabled:opacity-40"><User className="h-3.5 w-3.5" /> View User</button>
             <button onClick={onViewConversation} disabled={!data?.conversation_id} className="inline-flex items-center gap-1 disabled:opacity-40"><MessageSquare className="h-3.5 w-3.5" /> View Conversation</button>
           </div>
           <DialogClose asChild><button className="px-5 py-2.5 border rounded-xl text-xs font-bold">Close</button></DialogClose>

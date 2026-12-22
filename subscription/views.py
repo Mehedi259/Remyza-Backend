@@ -479,6 +479,10 @@ class AdminSubscriptionAnalyticsMixin:
         for label, stage in (("hot_leads", LeadStage.HOT), ("warm_leads", LeadStage.WARM), ("cold_leads", LeadStage.COLD)):
             count = leads.filter(stage=stage).count()
             items.append({"label": label, "count": count, "percent": self.percent_share(count, total)})
+        for stage in (LeadStage.NEW, LeadStage.CONTACTED, LeadStage.QUALIFIED, LeadStage.CONVERTED, LeadStage.LOST):
+            count = leads.filter(stage=stage).count()
+            if count:
+                items.append({"label": f"{stage.value}_leads", "count": count, "percent": self.percent_share(count, total)})
         items.append(
             {
                 "label": "total_leads",

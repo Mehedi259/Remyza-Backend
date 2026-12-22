@@ -550,6 +550,10 @@ class AdminSubscriptionAnalyticsAPIViewTests(TestCase):
         self.assertIn("warm_leads", lead_labels)
         self.assertIn("cold_leads", lead_labels)
         self.assertIn("total_leads", lead_labels)
+        lead_counts = {item["label"]: item["count"] for item in response.data["data"]["leads"]}
+        self.assertEqual(lead_counts["converted_leads"], 1)
+        total_leads = lead_counts.pop("total_leads")
+        self.assertEqual(sum(lead_counts.values()), total_leads)
 
     def test_admin_revenue_analytics_custom_range_requires_dates(self):
         request = self.factory.get("/api/v1/admin/revenue/analytics/?period=custom")
