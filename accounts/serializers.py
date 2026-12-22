@@ -51,6 +51,10 @@ class ClientSignupSerializer(serializers.Serializer):
         return value
 
     def validate(self, attrs):
+        # Signup rewrites the profile of an unverified user with this phone, so it
+        # must never reach a staff account (its email receives password resets).
+        if User.objects.filter(phone_number=attrs["phone_number"], is_staff=True).exists():
+            raise serializers.ValidationError({"phone_number": "This phone number cannot be used to sign up."})
         verified_user = User.objects.filter(phone_number=attrs["phone_number"], is_phone_verified=True).first()
         if verified_user:
             raise serializers.ValidationError({"phone_number": "A verified user with this phone number already exists. Please login instead."})

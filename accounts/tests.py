@@ -171,6 +171,23 @@ class ClientSignupAPIViewTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("phone_number", response.data)
 
+    def test_signup_cannot_overwrite_staff_account(self):
+        admin = User.objects.create(
+            phone_number=self.payload["phone_number"],
+            email="admin@example.com",
+            is_staff=True,
+            is_phone_verified=False,
+        )
+        request = self.factory.post("/api/v1/client/auth/signup/", self.payload, format="json")
+
+        response = ClientSignupAPIView.as_view()(request)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("phone_number", response.data)
+        admin.refresh_from_db()
+        self.assertEqual(admin.email, "admin@example.com")
+        self.mock_send_registration_otp.assert_not_called()
+
     def test_signup_otp_verify_returns_new_profile_fields(self):
         signup_request = self.factory.post("/api/v1/client/auth/signup/", self.payload, format="json")
         ClientSignupAPIView.as_view()(signup_request)
