@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.core import mail
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -30,6 +31,8 @@ from accounts.views import (
 from business.models import Organization
 from common.choices import Status
 from core.models import BusinessType
+from credits.models import CreditSettings, TrialClaim
+from credits.services.trial import grant_starter_credits
 from crm.models import Lead
 from subscription.models import StoreProduct, UserSubscription
 from sentdm.choices import SentDMCampaignStatus, SentDMMessageDirection, SentDMProfileStatus, SentDMWhatsAppConnectionSource, SentDMWhatsAppConnectionStatus
@@ -208,6 +211,115 @@ class ClientSignupAPIViewTests(TestCase):
         self.assertEqual(response.data["data"]["user"]["city"], "Austin")
         self.assertEqual(response.data["data"]["user"]["country"], "United States")
         self.assertEqual(response.data["data"]["user"]["country_code"], "+1")
+
+
+class ClientEmailSignupTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.factory = APIRequestFactory()
+        self.payload = {
+            "full_name": "Email Agent",
+            "email": "New.Agent@example.com",
+            "phone_number": "+15558887777",
+            "city": "Austin",
+            "country": "United States",
+            "country_code": "+1",
+            "verification_channel": "email",
+        }
+        credit_settings = CreditSettings.get_solo()
+        credit_settings.signup_starter_credits_enabled = True
+        credit_settings.trial_credits = 5
+        credit_settings.save()
+
+    def _signup(self, **overrides):
+        return ClientSignupAPIView.as_view()(
+            self.factory.post("/api/v1/client/auth/signup/", {**self.payload, **overrides}, format="json")
+        )
+
+    def _verify(self, **payload):
+        return ClientVerifyOTPAPIView.as_view()(
+            self.factory.post("/api/v1/client/auth/verify-otp/", payload, format="json")
+        )
+
+    def test_email_signup_sends_no_sms_and_verifies_the_email(self):
+        with patch("accounts.views.send_registration_otp_sms") as mocked_sms:
+            response = self._signup()
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["data"]["delivery_channel"], "email")
+        mocked_sms.assert_not_called()
+        otp = OTPVerification.objects.get(purpose=OTPPurpose.REGISTER)
+        self.assertEqual((otp.email, otp.phone_number), ("new.agent@example.com", ""))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["new.agent@example.com"])
+        self.assertIn(otp.otp_code, mail.outbox[0].body)
+
+        response = self._verify(email="new.agent@example.com", otp=otp.otp_code, purpose="REGISTER")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.data["data"])
+        self.assertEqual(response.data["message"], "Email verified successfully.")
+        user = User.objects.get(phone_number=self.payload["phone_number"])
+        self.assertTrue(user.is_email_verified)
+        self.assertFalse(user.is_phone_verified)
+        self.assertEqual(TrialClaim.objects.filter(user=user).count(), 2)
+
+        # The verified email can now log in.
+        response = ClientSendOTPAPIView.as_view()(
+            self.factory.post("/api/v1/client/auth/send-otp/", {"email": "new.agent@example.com"}, format="json")
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_register_code_is_not_accepted_as_a_login_code(self):
+        self._signup()
+        otp = OTPVerification.objects.get(purpose=OTPPurpose.REGISTER)
+
+        self.assertEqual(self._verify(email="new.agent@example.com", otp=otp.otp_code).status_code, 400)
+
+    def test_new_signup_for_the_same_phone_cancels_the_earlier_email_code(self):
+        self._signup(email="first@example.com")
+        first = OTPVerification.objects.get(email="first@example.com")
+        self._signup(email="second@example.com")
+
+        response = self._verify(email="first@example.com", otp=first.otp_code, purpose="REGISTER")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.get(phone_number=self.payload["phone_number"]).is_email_verified)
+
+    def test_new_signup_for_the_same_email_cancels_the_other_accounts_code(self):
+        self._signup(phone_number="+15558881234")
+        first = OTPVerification.objects.get(purpose=OTPPurpose.REGISTER)
+        self._signup()
+
+        response = self._verify(email="new.agent@example.com", otp=first.otp_code, purpose="REGISTER")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(OTPVerification.objects.filter(is_used=False).count(), 1)
+
+    def test_email_verified_account_cannot_be_signed_up_again(self):
+        User.objects.create(
+            phone_number=self.payload["phone_number"], email="new.agent@example.com", is_email_verified=True
+        )
+
+        same_email = self._signup(phone_number="+15558886666")
+        same_phone = self._signup(email="other@example.com", verification_channel="sms")
+
+        self.assertIn("email", same_email.data)
+        self.assertIn("phone_number", same_phone.data)
+
+    @override_settings(REGISTRATION_OTP_ADMIN_FALLBACK_ENABLED=True)
+    def test_failed_email_reports_an_error_and_rolls_back(self):
+        with patch("accounts.services.EmailMultiAlternatives.send", side_effect=OSError("SMTP down")):
+            response = self._signup()
+
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(User.objects.filter(phone_number=self.payload["phone_number"]).exists())
+
+    def test_same_mailbox_gets_one_trial(self):
+        first = User.objects.create(phone_number="+15550000001", email="one@example.com", is_email_verified=True)
+        second = User.objects.create(phone_number="+15550000002", email="One@example.com", is_email_verified=True)
+
+        self.assertIsNotNone(grant_starter_credits(first))
+        self.assertIsNone(grant_starter_credits(second))
 
 
 class ClientSignupAdminOTPFallbackTests(TestCase):

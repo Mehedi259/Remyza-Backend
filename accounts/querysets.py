@@ -12,7 +12,7 @@ class UserQuerySet(models.QuerySet):
 
     def verified(self):
         return self.filter(
-            is_phone_verified=True
+            models.Q(is_phone_verified=True) | models.Q(is_email_verified=True)
         )
 
     def recently_active(self):

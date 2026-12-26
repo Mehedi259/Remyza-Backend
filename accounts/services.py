@@ -92,15 +92,25 @@ def app_review_login_code(email):
 
 
 def send_login_otp_email(*, email, otp):
-    subject = "Your Chesera login code"
+    _send_client_otp_email(email=email, otp=otp, kind="login", heading="Chesera login verification", action="sign in")
+
+
+def send_registration_otp_email(*, email, otp):
+    _send_client_otp_email(
+        email=email, otp=otp, kind="verification", heading="Verify your email", action="finish creating your account"
+    )
+
+
+def _send_client_otp_email(*, email, otp, kind, heading, action):
+    subject = f"Your Chesera {kind} code"
     text_body = (
-        f"Your Chesera login code is {otp}. It expires in 5 minutes. "
+        f"Your Chesera {kind} code is {otp}. It expires in 5 minutes. "
         "Do not share this code. If you did not request it, you can ignore this email."
     )
     html_body = f"""
         <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033">
-          <h2 style="margin-bottom:8px">Chesera login verification</h2>
-          <p>Use this one-time code to sign in:</p>
+          <h2 style="margin-bottom:8px">{heading}</h2>
+          <p>Use this one-time code to {action}:</p>
           <p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:24px 0">{otp}</p>
           <p>This code expires in 5 minutes. Do not share it with anyone.</p>
           <p style="color:#64748b">If you did not request this code, you can safely ignore this email.</p>
@@ -119,7 +129,7 @@ def send_login_otp_email(*, email, otp):
         if sent_count != 1:
             raise RuntimeError("Email backend did not confirm delivery acceptance.")
     except Exception as exc:
-        logger.exception("Login OTP email delivery failed")
+        logger.exception("Client %s OTP email delivery failed", kind)
         raise OTPDeliveryError() from exc
 
 

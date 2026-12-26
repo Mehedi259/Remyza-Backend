@@ -2,6 +2,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.contrib.auth.password_validation import validate_password
 from django.core import signing
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -11,6 +12,10 @@ from business.serializers import OrganizationSerializer
 from common.choices import Status
 
 
+# An account is verified once its owner confirmed either destination.
+VERIFIED_ACCOUNT = Q(is_phone_verified=True) | Q(is_email_verified=True)
+
+
 class ClientSignupSerializer(serializers.Serializer):
     full_name = serializers.CharField(max_length=100)
     email = serializers.EmailField()
@@ -18,6 +23,8 @@ class ClientSignupSerializer(serializers.Serializer):
     city = serializers.CharField(max_length=100)
     country = serializers.CharField(max_length=100)
     country_code = serializers.CharField(max_length=10, required=False, allow_blank=True)
+    # App versions up to 1.0.0+3 send no channel and expect the code by SMS.
+    verification_channel = serializers.ChoiceField(choices=("sms", "email"), required=False, default="sms")
 
     def validate_phone_number(self, value):
         phone_number = value.strip()
@@ -27,7 +34,7 @@ class ClientSignupSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         email = value.strip().lower()
-        existing_user = User.objects.filter(email__iexact=email, is_phone_verified=True).first()
+        existing_user = User.objects.filter(VERIFIED_ACCOUNT, email__iexact=email).first()
         if existing_user:
             raise serializers.ValidationError("A verified user with this email already exists.")
         return email
@@ -55,7 +62,7 @@ class ClientSignupSerializer(serializers.Serializer):
         # must never reach a staff account (its email receives password resets).
         if User.objects.filter(phone_number=attrs["phone_number"], is_staff=True).exists():
             raise serializers.ValidationError({"phone_number": "This phone number cannot be used to sign up."})
-        verified_user = User.objects.filter(phone_number=attrs["phone_number"], is_phone_verified=True).first()
+        verified_user = User.objects.filter(VERIFIED_ACCOUNT, phone_number=attrs["phone_number"]).first()
         if verified_user:
             raise serializers.ValidationError({"phone_number": "A verified user with this phone number already exists. Please login instead."})
         return attrs
@@ -69,14 +76,14 @@ class ClientSendOTPSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         users = User.objects.filter(
+            VERIFIED_ACCOUNT,
             email__iexact=attrs["email"],
-            is_phone_verified=True,
             user_type=UserType.CLIENT,
             status=Status.ACTIVE,
         )
         if users.count() != 1:
             raise serializers.ValidationError(
-                {"email": "No active, phone-verified Chesera account was found for this email."}
+                {"email": "No active Chesera account was found for this email."}
             )
         attrs["user"] = users.first()
         return attrs
@@ -86,6 +93,8 @@ class ClientVerifyOTPSerializer(serializers.Serializer):
     phone_number = serializers.CharField(max_length=30, required=False)
     email = serializers.EmailField(required=False)
     otp = serializers.CharField(max_length=10)
+    # Email codes serve both flows, so signup has to say which one it verifies.
+    purpose = serializers.ChoiceField(choices=("LOGIN", "REGISTER"), required=False, default="LOGIN")
 
     def validate(self, attrs):
         phone = (attrs.get("phone_number") or "").strip()
@@ -98,7 +107,7 @@ class ClientVerifyOTPSerializer(serializers.Serializer):
             purpose = "REGISTER"
             otp_obj = OTPVerification.objects.latest_active(phone, purpose)
         else:
-            purpose = "LOGIN"
+            purpose = attrs["purpose"]
             otp_obj = OTPVerification.objects.latest_active_for_email(email, purpose)
 
         if not otp_obj:
@@ -107,7 +116,7 @@ class ClientVerifyOTPSerializer(serializers.Serializer):
         if not success:
             raise serializers.ValidationError(message)
         attrs["otp_obj"] = otp_obj
-        attrs["login_mode"] = "registration" if phone else "email"
+        attrs["login_mode"] = "registration" if purpose == "REGISTER" else "email"
         return attrs
 
     def create(self, validated_data):
@@ -115,9 +124,12 @@ class ClientVerifyOTPSerializer(serializers.Serializer):
         user = otp_obj.user
 
         update_fields = []
-        if validated_data["login_mode"] == "registration" and not user.is_phone_verified:
-            user.is_phone_verified = True
-            update_fields.append("is_phone_verified")
+        if validated_data["login_mode"] == "registration":
+            # The code proves only the destination it was sent to.
+            verified_field = "is_email_verified" if otp_obj.email else "is_phone_verified"
+            if not getattr(user, verified_field):
+                setattr(user, verified_field, True)
+                update_fields.append(verified_field)
         if update_fields:
             user.save(update_fields=update_fields)
 
@@ -232,10 +244,11 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "profile_picture",
             "user_type",
             "is_phone_verified",
+            "is_email_verified",
             "last_activity_at",
             "created_at",
         )
-        read_only_fields = ("id", "phone_number", "user_type", "is_phone_verified", "last_activity_at", "created_at")
+        read_only_fields = ("id", "phone_number", "user_type", "is_phone_verified", "is_email_verified", "last_activity_at", "created_at")
 
     def validate_timezone(self, value):
         timezone_value = (value or "").strip()
@@ -271,6 +284,8 @@ class APIMessageResponseSerializer(serializers.Serializer):
 
 class ClientSignupDataSerializer(serializers.Serializer):
     phone_number = serializers.CharField()
+    email = serializers.EmailField()
+    delivery_channel = serializers.CharField()
     is_new_user = serializers.BooleanField()
     user = CurrentUserSerializer()
 
@@ -302,6 +317,7 @@ class AuthenticatedUserDataSerializer(serializers.Serializer):
     country_code = serializers.CharField(allow_blank=True)
     user_type = serializers.CharField()
     is_phone_verified = serializers.BooleanField()
+    is_email_verified = serializers.BooleanField()
 
 
 class ClientVerifyOTPDataSerializer(serializers.Serializer):
@@ -649,6 +665,7 @@ class AdminUserDetailSerializer(serializers.Serializer):
     profile_picture = serializers.CharField(allow_blank=True, allow_null=True)
     user_type = serializers.CharField()
     is_phone_verified = serializers.BooleanField()
+    is_email_verified = serializers.BooleanField()
     is_active = serializers.BooleanField()
     status = serializers.CharField()
     plan = serializers.CharField()

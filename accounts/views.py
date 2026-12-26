@@ -63,7 +63,13 @@ from common.choices import Status
 from django.db import transaction
 from notifications.services import NotificationTemplates, safe_notify
 from credits.services.trial import grant_starter_credits
-from .services import app_review_login_code, send_login_otp_email, send_password_reset_otp_email, send_registration_otp_sms
+from .services import (
+    app_review_login_code,
+    send_login_otp_email,
+    send_password_reset_otp_email,
+    send_registration_otp_email,
+    send_registration_otp_sms,
+)
 
 
 def mask_email(email):
@@ -96,16 +102,26 @@ class ClientSignupAPIView(APIView):
             setattr(user, field, serializer.validated_data.get(field, ""))
         user.user_type = UserType.CLIENT
         user.save(update_fields=["full_name", "email", "city", "country", "country_code", "user_type", "updated_at"])
+        # Codes from an earlier attempt must stop working: this signup can change
+        # the account's email, or reuse that email with a corrected phone number.
+        OTPVerification.objects.filter(
+            Q(user=user) | Q(email__iexact=user.email), purpose=OTPPurpose.REGISTER, is_used=False
+        ).delete()
+        by_email = serializer.validated_data["verification_channel"] == "email"
         otp_obj, otp = OTPVerification.objects.create_otp(
             user=user,
-            phone_number=phone,
             purpose=OTPPurpose.REGISTER,
+            **({"email": user.email} if by_email else {"phone_number": phone}),
         )
-        delivery_result = send_registration_otp_sms(
-            phone_number=phone,
-            otp=otp,
-            otp_id=otp_obj.id,
-        )
+        if by_email:
+            send_registration_otp_email(email=user.email, otp=otp)
+            delivery_result = None
+        else:
+            delivery_result = send_registration_otp_sms(
+                phone_number=phone,
+                otp=otp,
+                otp_id=otp_obj.id,
+            )
         using_admin_fallback = bool(
             isinstance(delivery_result, dict) and delivery_result.get("admin_fallback")
         )
@@ -124,6 +140,8 @@ class ClientSignupAPIView(APIView):
                 ),
                 "data": {
                     "phone_number": user.phone_number,
+                    "email": mask_email(user.email),
+                    "delivery_channel": "email" if by_email else "sms",
                     "is_new_user": created,
                     "user": CurrentUserSerializer(user, context={"request": request}).data,
                 },
@@ -189,10 +207,15 @@ class ClientVerifyOTPAPIView(APIView):
         result = serializer.save()
         if serializer.validated_data["login_mode"] == "registration":
             grant_starter_credits(result["user"])
+        verified_by_email = bool(serializer.validated_data["otp_obj"].email)
         return Response(
             {
                 "success": True,
-                "message": "Phone verified successfully." if serializer.validated_data["login_mode"] == "registration" else "Login successful.",
+                "message": (
+                    "Login successful."
+                    if serializer.validated_data["login_mode"] != "registration"
+                    else "Email verified successfully." if verified_by_email else "Phone verified successfully."
+                ),
                 "data": {
                     "access": result["access"],
                     "refresh": result["refresh"],
@@ -207,6 +230,7 @@ class ClientVerifyOTPAPIView(APIView):
                         "country_code": result["user"].country_code,
                         "user_type": result["user"].user_type,
                         "is_phone_verified": result["user"].is_phone_verified,
+                        "is_email_verified": result["user"].is_email_verified,
                     },
                 },
             },
@@ -619,6 +643,7 @@ class AdminUserManagementMixin:
             "profile_picture": self.build_profile_picture_url(user, request),
             "user_type": user.user_type,
             "is_phone_verified": user.is_phone_verified,
+            "is_email_verified": user.is_email_verified,
             "status": user.status,
             "days_active": self.get_days_active(user),
             "response_rate": self.get_response_rate(user),

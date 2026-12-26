@@ -18,6 +18,7 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
     user_type = models.CharField(max_length=20, choices=UserType.choices, default=UserType.CLIENT)
 
     is_phone_verified = models.BooleanField(default=False)
+    is_email_verified = models.BooleanField(default=False)
     failed_login_attempts = models.PositiveSmallIntegerField(default=0)
     last_password_changed_at = models.DateTimeField(blank=True, null=True)
     last_activity_at = models.DateTimeField(blank=True, null=True, db_index=True)
