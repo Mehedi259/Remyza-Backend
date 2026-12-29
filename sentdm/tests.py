@@ -24,7 +24,7 @@ from subscription.models import UserSubscription
 from .choices import SentDMChannel, SentDMMessageDirection, SentDMMessageStatus, SentDMWhatsAppConnectionSource, SentDMWhatsAppConnectionStatus
 from .client import SentDMClient, SentDMClientError
 from .models import SentDMMessage, SentDMProfile, SentDMWebhookEvent
-from .services import build_10dlc_campaign_payload, build_profile_payload, FOLLOW_UP_MESSAGE_PURPOSE, lead_has_active_whatsapp_window, connect_agent_whatsapp_for_user, get_sentdm_profile_creation_readiness, normalize_message_status, normalize_profile_status, process_sentdm_webhook_event, resolve_outbound_channel, send_due_automated_follow_ups, send_live_message, upsert_profile_from_response, verify_webhook_signature
+from .services import sentdm_tax_id_type, build_10dlc_campaign_payload, build_profile_payload, FOLLOW_UP_MESSAGE_PURPOSE, lead_has_active_whatsapp_window, connect_agent_whatsapp_for_user, get_sentdm_profile_creation_readiness, normalize_message_status, normalize_profile_status, process_sentdm_webhook_event, resolve_outbound_channel, send_due_automated_follow_ups, send_live_message, upsert_profile_from_response, verify_webhook_signature
 from .tasks import process_sentdm_webhook_event_task, send_due_automated_follow_ups_task
 from .views import AdminConversationMessagesAPIView, AdminMessageDetailAPIView, AdminMessageListAPIView, SentDMInboundWebhookAPIView, SentDMProfileCreateAPIView, SentDMProfileListAPIView, SentDMProfileReadyWebhookAPIView, SentDMProfileSyncAPIView, SentDMWhatsAppConnectAPIView, SentDMSendMessageAPIView, SentDMSendSandboxMessageAPIView
 
@@ -230,10 +230,21 @@ class SentDMClientSandboxTests(SimpleTestCase):
         self.assertEqual(payload["smsCountry"], "US")
         self.assertEqual(payload["smsNumberType"], "TEN_DLC")
         self.assertEqual(payload["compliance"]["brand"]["legal_name"], "Example Realty LLC")
-        self.assertEqual(payload["compliance"]["brand"]["tax_id_type"], "EIN")
+        self.assertEqual(payload["compliance"]["brand"]["tax_id_type"], "us_ein")
         self.assertEqual(payload["compliance"]["campaign"]["use_cases"], ["CUSTOMER_CARE"])
         self.assertIn("Example Realty", payload["compliance"]["campaign"]["message_flow"])
         self.assertEqual(payload["compliance"]["campaign"]["privacy_policy_link"], "https://example.com/privacy")
+
+    def test_tax_id_type_uses_the_sentdm_code_for_a_us_ein_only(self):
+        def code(**fields):
+            return sentdm_tax_id_type(SimpleNamespace(**fields))
+
+        self.assertEqual(code(), "us_ein")
+        self.assertEqual(code(sentdm_tax_id_type="EIN", sentdm_ein_issuing_country="US"), "us_ein")
+        self.assertEqual(code(sentdm_tax_id_type="us_ein"), "us_ein")
+        self.assertEqual(code(sentdm_tax_id_type="SSN"), "SSN")
+        self.assertEqual(code(sentdm_tax_id_type="EIN", sentdm_ein_issuing_country="CA"), "EIN")
+
 
 class SentDMSendModeGuardTests(SimpleTestCase):
     def setUp(self):

@@ -178,6 +178,19 @@ def build_sentdm_message_flow(organization):
     return " ".join(part for part in parts if part).strip()
 
 
+def sentdm_tax_id_type(organization):
+    """
+    The app stores "EIN" or "SSN". Sent.dm documents "us_ein" for a US EIN.
+    Its docs accept an SSN for sole traders but give no code for it, so any
+    other value is passed on as stored.
+    """
+    value = clean_attr(organization, "sentdm_tax_id_type") or "EIN"
+    issued_in = (clean_attr(organization, "sentdm_ein_issuing_country") or "US").upper()
+    if value.upper() == "EIN" and issued_in == "US":
+        return "us_ein"
+    return value
+
+
 def build_sentdm_brand_compliance(organization, user):
     legal_name = clean_attr(organization, "sentdm_legal_name") or clean_attr(organization, "name")
     return {
@@ -185,7 +198,7 @@ def build_sentdm_brand_compliance(organization, user):
         "legal_name": legal_name,
         "business_name": clean_attr(organization, "name") or legal_name,
         "tax_id": clean_attr(organization, "sentdm_tax_id"),
-        "tax_id_type": clean_attr(organization, "sentdm_tax_id_type") or "EIN",
+        "tax_id_type": sentdm_tax_id_type(organization),
         "ein_issuing_country": clean_attr(organization, "sentdm_ein_issuing_country") or "US",
         "entity_type": clean_attr(organization, "sentdm_entity_type"),
         "street": clean_attr(organization, "sentdm_brand_street"),
